@@ -1,0 +1,106 @@
+# Current Time
+
+原生 macOS 多时区时钟。纯 Objective-C + AppKit 手写，无第三方框架、无网络、无后台线程，
+每秒只做一次按整秒对齐的重绘，追求极低的 CPU / 内存占用与极小的发布体积。
+
+界面参考 `image/image.png`：纯黑背景 + 荧光黄绿等宽字体 + 琥珀色时区标签；
+额外加入扫描线、辉光、取景角标、闪烁光标等「黑客终端」细节。
+
+## 功能
+
+| 需求 | 实现 |
+| --- | --- |
+| 不使用框架，原生程序 | 仅链接系统 Cocoa（AppKit/CoreGraphics），单文件可执行程序 |
+| 控制 CPU / MEM / 体积 | 1 Hz 对齐重绘；无后台线程；发布包约 348 KB |
+| 窗口标题 | `Current Time` |
+| 窗口背景 | 纯黑 `#000000` |
+| 窗口行为 | 始终置顶（floating level）；宽度按内容自适应，左右留白对称，行距紧凑 |
+| 多时区显示 | 默认 CST / UTC / GMT / PST，顺序与标签可配置；不显示 UTC 偏移 |
+| 黑客高级感 | 荧光配色、文字辉光、扫描线、四角取景框、闪烁光标、LIVE 指示 |
+| 关于窗口 | 图标、版本号、编译时间、作者 Zhang Yonglei、Copyright，独立自绘窗口（菜单 `About Current Time`） |
+| 编译信息自动更新 | 每次 `make build` 自动递增版本号并刷新编译时间 |
+
+## 构建与运行
+
+```bash
+make build     # 编译打包 build/CurrentTime.app（版本号自增）
+make run       # 构建并启动
+make render    # 离屏渲染主窗口与关于窗口预览（build/preview*.png）
+make icon      # 重新生成 assets/CurrentTime.icns（需要 Pillow）
+make test      # 运行时区配置解析测试
+make install   # 构建并复制到 /Applications
+make clean     # 清理产物
+```
+
+要求：Xcode 命令行工具（`xcode-select --install`），macOS 11+。
+
+## 配置时区
+
+配置为纯文本 `键 = 时区标识符`，`#` 开头为注释，标签自动转大写：
+
+```ini
+# 显示标签 = 时区标识符（见 /usr/share/zoneinfo）
+CST  = Asia/Shanghai
+UTC  = UTC
+GMT  = Europe/London
+PST  = America/Los_Angeles
+```
+
+查找顺序：
+
+1. 环境变量 `CURRENT_TIME_CONFIG=/path/to/zones.conf`
+2. 与 `.app` 同级的 `zones.conf`（便携模式）
+3. `~/Library/Application Support/CurrentTime/zones.conf`（不存在时自动生成默认配置）
+
+保存后 **1 秒内自动生效**，也可用菜单 `View > Reload Configuration`（⌘R）手动重载。
+非法时区标识符会被忽略；全部无效时回退到内置默认时区，界面不会空白。
+
+## 版本与编译时间
+
+- `tools/build.sh` 读取 `.build-number` 并 +1，生成版本号 `1.0.<构建号>`；
+- 同时把编译时间写入自动生成的 `src/CTBuildInfo.h`；
+- 版本号同步写入 `Info.plist` 的 `CFBundleShortVersionString` / `CFBundleVersion`；
+- 关于窗口显示 `v<版本号>` 与 `BUILD <编译时间>`，主窗口不再显示底部信息。
+
+## 图标
+
+`assets/CurrentTime.icns`：黑底霓虹表盘（12 刻度环、经线球体、10:10 指针、琥珀秒针与刻度弧），
+与界面同色系。由 `tools/make_icon.py` 用 Pillow 以 2× 超采样绘制，再按 macOS 图标规格生成
+16–1024 全尺寸；大尺寸量化为 256 色以压缩体积。
+
+## 资源占用
+
+在 Apple Silicon / macOS 27 上实测：
+
+- 发布包 **348 KB**，其中可执行文件 **86 KB**、图标 **247 KB**（`-O2` + `-Wl,-dead_strip` + `strip -x`，无字体资源）
+- 常驻内存约 **44 MB**（AppKit 基线，其中含共享框架内存）
+- 空闲 CPU 约 **0.1%–0.5%**：定时器按下一整秒对齐（tolerance 20 ms），每 tick 一次整视图重绘
+- 无第三方库、无网络请求、无后台线程
+
+## 目录结构
+
+```
+src/
+  main.m           应用入口、窗口/菜单、配置热重载、1 Hz 定时器、离屏渲染
+  CTClockView.h/m  主窗口自绘界面（时区行、页眉、扫描线、角标）
+  CTAboutView.h/m  关于窗口（图标、版本、编译时间、作者、版权）
+  CTZones.h/m      时区配置解析与默认配置
+  CTBuildInfo.h    构建时自动生成（版本号 / 编译时间 / 作者 / Copyright）
+tests/
+  CTZonesTests.m   配置解析测试
+assets/
+  CurrentTime.icns 应用图标（16–1024 全尺寸）
+tools/
+  build.sh         版本自增、生成头文件、编译、打包、ad-hoc 签名
+  make_icon.py     图标生成脚本（Pillow）
+```
+
+## 说明
+
+- 主窗口只显示各时区时间；作者、版权、编译时间与版本号都在 `About Current Time`（⌘W 或 Esc 关闭）。
+- 主窗口页眉左侧为 `:: TIMEZONE MATRIX`（右移 12pt 避开左上角标），右侧为 `● LIVE / SYNC 1s`，不再显示 `CURRENT TIME`。
+- 主窗口始终置顶，并随配置的标签长度与时区数量自动调整宽高（默认 4 个时区约 376×196pt，左右各 24pt 对称留白）。
+- 时间字号 24pt、行距 30pt，只留约 2pt 的行间空隙；窗口禁止手动缩放以保持排版。
+- 时区数据来自系统 zoneinfo，DST 切换由系统时区规则自动处理。
+- 采用深色标题栏以贴合纯黑界面；标题仍为 `Current Time`。
+- 使用 ad-hoc 签名，本机可直接运行；分发到其他机器需自行签名/公证。

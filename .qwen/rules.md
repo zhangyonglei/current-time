@@ -1,0 +1,59 @@
+# Current Time — 项目规则与验收点
+
+原生 macOS 多时区时钟。以下为累计需求与实现约定，后续改动须同时满足。
+
+## 1. 技术约束
+
+- 纯原生程序：Objective-C + AppKit / CoreGraphics，单可执行文件；不使用任何第三方框架、库或运行时。
+- 严格控制 CPU、内存与发布体积：定时器按整秒对齐，1 Hz 重绘；无后台线程、无网络、无字体资源。
+- 发布包约 348 KB（二进制约 86 KB + 图标 247 KB），常驻内存约 44 MB，空闲 CPU 约 0.1%–0.5%。
+- 使用 Xcode 命令行工具构建，打包为 `build/CurrentTime.app`，ad-hoc 签名，可安装到 `/Applications`。
+
+## 2. 主窗口
+
+- 标题 `Current Time`；窗口背景纯黑 `#000000`；不可手动缩放；始终置顶（`NSFloatingWindowLevel`，layer 3）；应用失活时仍保持可见。
+- 页眉：左侧 `:: TIMEZONE MATRIX`（整体右移 12pt，避免与左上角取景框相贴），右侧 `● LIVE / SYNC 1s`；不再显示 `CURRENT TIME`。
+- 每行内容：序号、日期、时间、时区标签。不显示 `UTC±hh:mm` 偏移；不显示作者、Copyright、编译时间、版本号等底部信息。
+- 排版基准：时间 24pt、日期 14pt、时区标签 15.5pt、序号 9.5pt；行高 30pt，行间只留约 2pt 空隙。
+- 尺寸自适应：宽度 = 行内容宽度 + 左右各 24pt 对称留白；高度由时区行数决定（默认 4 行约 376×196pt）。标签变长或时区增减时自动调整，并保持窗口中心位置。
+- 视觉风格：荧光黄绿时间 + 琥珀色时区标签、文字辉光、细扫描线、四角取景框、`LIVE` 闪烁指示，参考 `image/image.png`。
+
+## 3. 时区配置
+
+- 纯文本格式 `显示标签 = 时区标识符`，`#` 开头为注释；标签自动转大写，无效标识符忽略。
+- 默认配置：`CST = Asia/Shanghai`、`UTC = UTC`、`GMT = Europe/London`、`PST = America/Los_Angeles`。
+- 查找顺序：环境变量 `CURRENT_TIME_CONFIG` → `.app` 同级 `zones.conf` → `~/Library/Application Support/CurrentTime/zones.conf`（不存在时自动生成默认配置）。
+- 保存后 1 秒内自动热重载；菜单 `View > Reload Configuration`（⌘R）可手动重载。全部条目无效时回退默认配置。
+- 标签长度与行数变化时，主窗口随之调整宽高，左右留白保持对称。
+
+## 4. About 窗口
+
+- 入口：菜单 `Current Time > About Current Time`；自绘窗口，与主界面同风格（纯黑、扫描线、角标、辉光），同样置顶。
+- 内容：应用图标、`CURRENT TIME`、`TIMEZONE MONITOR`、`v<版本号>`、`BUILD <编译时间>`、`作者 Zhang Yonglei`、`Copyright © 2026 Zhang Yonglei`。
+- 关闭：Esc 或 ⌘W；窗口固定尺寸 420×300pt。
+
+## 5. 图标
+
+- `assets/CurrentTime.icns`：黑底霓虹表盘（12 刻度、经线球体、10:10 指针、琥珀秒针与外弧），16–1024 全尺寸，大尺寸 256 色量化控制体积。
+- 由 `tools/make_icon.py` 生成（`make icon`，需要 Pillow）；构建时复制为 `Contents/Resources/AppIcon.icns` 并写入 `CFBundleIconFile=AppIcon`。
+
+## 6. 构建、版本与安装
+
+- `make build`：读取 `.build-number` 自增，生成版本号 `1.0.<n>`；同时把编译时间写入 `src/CTBuildInfo.h` 和 `Info.plist`（`CFBundleVersion`）。
+- 版本号与编译时间展示在 About 窗口，主窗口不显示；每次编译自动刷新。
+- 常用命令：`make build` / `make run` / `make render`（主窗口 + About 预览）/ `make icon` / `make test` / `make install` / `make clean`。
+- 构建完成后默认安装覆盖 `/Applications/CurrentTime.app` 并启动；停掉正在运行的旧实例时需在回复中说明。
+
+## 7. 验证
+
+- `make test`：时区配置解析（注释、空行、非法时区、顺序、默认回退）全部通过。
+- `make render`：离屏渲染 `build/preview.png`（主窗口）与 `build/preview-about.png`（About），可用 `--render` / `--render-about` 单独调用。
+- 运行状态核对：`CGWindowList` 读取窗口层级（应为 3）与尺寸；`ps` 采样 CPU / RSS。
+- 像素级核对：预览中左右文字留白应相等（@2x 各 48px，即 24pt）。
+
+## 8. 变更记录（2026-12-04）
+
+- 去掉每行 UTC 偏移与主窗口底部作者/版权/构建/版本信息，后者迁入 About 窗口。
+- 主窗口改为始终置顶、紧凑布局；移除 `CURRENT TIME`，保留 `:: TIMEZONE MATRIX`。
+- 时间字号 36 → 28 → 24pt，行高 36 → 30pt；宽度按内容自适应，左右留白对称（默认约 376×196pt）。
+- 新增应用图标（icns）与 `make icon`；新增 About 自绘窗口与 `--render-about` 预览。

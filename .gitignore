@@ -1,0 +1,4 @@
+build/
+.build-number
+src/CTBuildInfo.h
+.DS_Store
