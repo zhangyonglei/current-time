@@ -13,6 +13,9 @@ static const CGFloat kAboutWidth = 420.0;
 static const CGFloat kAboutHeight = 300.0;
 
 static NSString *const kCTBackgroundColorKey = @"CTWindowBackgroundColor";
+static NSString *const kCTWindowOpacityKey = @"CTWindowOpacity";
+static NSString *const kCTShowsDateColumnKey = @"CTShowsDateColumn";
+static const CGFloat kCTMinWindowOpacity = 0.3;
 
 /// 主窗口：右键在窗口任意位置（含标题栏）弹出快捷菜单。
 @interface CTClockWindow : NSWindow
@@ -96,6 +99,12 @@ static NSString *CTResolveConfigPath(void) {
 - (void)applyWindowBackground:(NSColor *)color persist:(BOOL)persist;
 - (BOOL)isWindowBackgroundDefault;
 - (void)windowBackgroundColorChanged:(NSColorPanel *)panel;
+- (CGFloat)savedWindowOpacity;
+- (void)applyWindowOpacity:(CGFloat)opacity persist:(BOOL)persist;
+- (void)setWindowOpacityFromMenu:(NSMenuItem *)sender;
+- (BOOL)savedShowsDateColumn;
+- (void)applyShowsDateColumn:(BOOL)showsDateColumn persist:(BOOL)persist;
+- (void)setDateColumnFromMenu:(NSMenuItem *)sender;
 - (void)showAbout:(id)sender;
 - (void)resetWindowBackground:(id)sender;
 - (void)chooseWindowBackgroundColor:(id)sender;
@@ -108,6 +117,8 @@ static NSString *CTResolveConfigPath(void) {
     [self buildMainMenu];
     [self buildWindow];
     [self applyWindowBackground:[self savedWindowBackground] persist:NO];
+    [self applyWindowOpacity:[self savedWindowOpacity] persist:NO];
+    self.clockView.showsDateColumn = [self savedShowsDateColumn];
     self.configPath = CTResolveConfigPath();
     [self reloadZonesForce:YES];
     [self.window center];
@@ -240,12 +251,50 @@ static NSString *CTResolveConfigPath(void) {
     background.submenu = backgroundMenu;
     [menu addItem:background];
 
+    NSMenuItem *opacity = [[NSMenuItem alloc] initWithTitle:@"Set Window Opacity"
+                                                     action:nil
+                                              keyEquivalent:@""];
+    NSMenu *opacityMenu = [[NSMenu alloc] initWithTitle:@"Set Window Opacity"];
+    for (NSInteger percent = 100; percent >= 30; percent -= 10) {
+        NSString *title = [NSString stringWithFormat:@"%ld%%", (long)percent];
+        NSMenuItem *item = [opacityMenu addItemWithTitle:title
+                                                  action:@selector(setWindowOpacityFromMenu:)
+                                           keyEquivalent:@""];
+        item.target = self;
+        item.tag = percent;
+    }
+    opacity.submenu = opacityMenu;
+    [menu addItem:opacity];
+
+    NSMenuItem *dateColumn = [[NSMenuItem alloc] initWithTitle:@"Set Date Column"
+                                                        action:nil
+                                                 keyEquivalent:@""];
+    NSMenu *dateColumnMenu = [[NSMenu alloc] initWithTitle:@"Set Date Column"];
+    NSMenuItem *showDate = [dateColumnMenu addItemWithTitle:@"Show Date"
+                                                     action:@selector(setDateColumnFromMenu:)
+                                              keyEquivalent:@""];
+    showDate.target = self;
+    showDate.tag = 1;
+    NSMenuItem *hideDate = [dateColumnMenu addItemWithTitle:@"Hide Date"
+                                                     action:@selector(setDateColumnFromMenu:)
+                                              keyEquivalent:@""];
+    hideDate.target = self;
+    hideDate.tag = 0;
+    dateColumn.submenu = dateColumnMenu;
+    [menu addItem:dateColumn];
+
     return menu;
 }
 
 - (BOOL)validateMenuItem:(NSMenuItem *)item {
     if (item.action == @selector(resetWindowBackground:)) {
         item.state = [self isWindowBackgroundDefault] ? NSControlStateValueOn : NSControlStateValueOff;
+    } else if (item.action == @selector(setWindowOpacityFromMenu:)) {
+        CGFloat current = self.window.alphaValue;
+        item.state = fabs(current * 100.0 - item.tag) < 0.5 ? NSControlStateValueOn : NSControlStateValueOff;
+    } else if (item.action == @selector(setDateColumnFromMenu:)) {
+        BOOL visible = self.clockView.showsDateColumn;
+        item.state = (visible == (item.tag != 0)) ? NSControlStateValueOn : NSControlStateValueOff;
     }
     return YES;
 }
@@ -318,6 +367,61 @@ static NSString *CTResolveConfigPath(void) {
         return;
     }
     [self applyWindowBackground:panel.color persist:YES];
+}
+
+#pragma mark - 窗口透明度
+
+- (CGFloat)savedWindowOpacity {
+    id stored = [[NSUserDefaults standardUserDefaults] objectForKey:kCTWindowOpacityKey];
+    if (![stored isKindOfClass:[NSNumber class]]) {
+        return 1.0;
+    }
+    CGFloat opacity = [stored doubleValue];
+    return MIN(1.0, MAX(kCTMinWindowOpacity, opacity));
+}
+
+- (void)applyWindowOpacity:(CGFloat)opacity persist:(BOOL)persist {
+    CGFloat clamped = MIN(1.0, MAX(kCTMinWindowOpacity, opacity));
+    self.window.alphaValue = clamped;
+
+    if (persist) {
+        NSUserDefaults *defaults = [NSUserDefaults standardUserDefaults];
+        if (clamped >= 0.9995) {
+            [defaults removeObjectForKey:kCTWindowOpacityKey];
+        } else {
+            [defaults setDouble:clamped forKey:kCTWindowOpacityKey];
+        }
+    }
+}
+
+- (void)setWindowOpacityFromMenu:(NSMenuItem *)sender {
+    [self applyWindowOpacity:(CGFloat)sender.tag / 100.0 persist:YES];
+}
+
+#pragma mark - 日期列
+
+- (BOOL)savedShowsDateColumn {
+    id stored = [[NSUserDefaults standardUserDefaults] objectForKey:kCTShowsDateColumnKey];
+    return [stored isKindOfClass:[NSNumber class]] ? [stored boolValue] : YES;
+}
+
+- (void)applyShowsDateColumn:(BOOL)showsDateColumn persist:(BOOL)persist {
+    self.clockView.showsDateColumn = showsDateColumn;
+    [self applyPreferredWindowSize];
+    [self.clockView setNeedsDisplay:YES];
+
+    if (persist) {
+        NSUserDefaults *defaults = [NSUserDefaults standardUserDefaults];
+        if (showsDateColumn) {
+            [defaults removeObjectForKey:kCTShowsDateColumnKey];
+        } else {
+            [defaults setBool:NO forKey:kCTShowsDateColumnKey];
+        }
+    }
+}
+
+- (void)setDateColumnFromMenu:(NSMenuItem *)sender {
+    [self applyShowsDateColumn:(sender.tag != 0) persist:YES];
 }
 
 - (void)showAbout:(id)sender {
@@ -407,6 +511,7 @@ static NSString *CTResolveConfigPath(void) {
 
 - (BOOL)renderToFile:(NSString *)path {
     self.clockView = [[CTClockView alloc] initWithFrame:NSMakeRect(0, 0, kWindowWidth, kWindowHeight)];
+    self.clockView.showsDateColumn = [self savedShowsDateColumn];
     self.configPath = CTResolveConfigPath();
     [self reloadZonesForce:YES];
 

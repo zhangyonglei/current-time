@@ -120,8 +120,17 @@ static NSDateFormatter *CTFormatter(NSString *format) {
         _dateFormatter = CTFormatter(@"yyyy-MM-dd");
         _timeFormatter = CTFormatter(@"HH:mm:ss");
         _backgroundColor = [NSColor blackColor];
+        _showsDateColumn = YES;
     }
     return self;
+}
+
+- (void)setShowsDateColumn:(BOOL)showsDateColumn {
+    if (_showsDateColumn == showsDateColumn) {
+        return;
+    }
+    _showsDateColumn = showsDateColumn;
+    [self setNeedsDisplay:YES];
 }
 
 - (BOOL)isOpaque {
@@ -152,8 +161,8 @@ static NSDateFormatter *CTFormatter(NSString *format) {
     CGFloat headerCenterY = NSMaxY(content) - 7.0;
     BOOL blinkOn = ((NSInteger)now.timeIntervalSince1970 % 2) == 0;
 
-    NSAttributedString *matrix = CTText(@":: TIMEZONE MATRIX",
-                                       @"Menlo-Bold", 10.5, dimColor, 2.0, nil);
+    NSString *matrixText = self.showsDateColumn ? @":: TIMEZONE MATRIX" : @"::";
+    NSAttributedString *matrix = CTText(matrixText, @"Menlo-Bold", 10.5, dimColor, 2.0, nil);
     CTDrawCenteredAtY(matrix, NSMinX(content) + 12.0, headerCenterY);
 
     NSAttributedString *sync = CTText(@"SYNC 1s", @"Menlo-Regular", 10.0, dimColor, 1.4, nil);
@@ -195,11 +204,13 @@ static NSDateFormatter *CTFormatter(NSString *format) {
                           NSMinX(content), centerY);
 
         CGFloat dateX = NSMinX(content) + kCTDateOffset;
-        NSAttributedString *date = CTText([_dateFormatter stringFromDate:now],
-                                         @"Menlo-Regular", kCTDateFontSize, dateColor, 0.6, nil);
-        CTDrawCenteredAtY(date, dateX, centerY);
-
-        CGFloat timeX = dateX + date.size.width + kCTDateGap;
+        CGFloat timeX = dateX;
+        if (self.showsDateColumn) {
+            NSAttributedString *date = CTText([_dateFormatter stringFromDate:now],
+                                             @"Menlo-Regular", kCTDateFontSize, dateColor, 0.6, nil);
+            CTDrawCenteredAtY(date, dateX, centerY);
+            timeX = dateX + date.size.width + kCTDateGap;
+        }
         NSAttributedString *time = CTText([_timeFormatter stringFromDate:now],
                                          @"Menlo-Bold", kCTTimeFontSize, timeColor, 1.0, glow);
         CTDrawCenteredAtY(time, timeX, centerY);
@@ -228,15 +239,18 @@ static NSDateFormatter *CTFormatter(NSString *format) {
     NSDate *now = [NSDate date];
     NSArray<CTZone *> *zones = self.zones ?: @[];
 
-    NSAttributedString *matrix = CTText(@":: TIMEZONE MATRIX",
-                                       @"Menlo-Bold", 10.5, [NSColor blackColor], 2.0, nil);
     NSAttributedString *live = CTText(@"LIVE", @"Menlo-Bold", 10.0, [NSColor blackColor], 1.6, nil);
     NSAttributedString *sync = CTText(@"SYNC 1s", @"Menlo-Regular", 10.0, [NSColor blackColor], 1.4, nil);
+    NSString *matrixText = self.showsDateColumn ? @":: TIMEZONE MATRIX" : @"::";
+    NSAttributedString *matrix = CTText(matrixText, @"Menlo-Bold", 10.5, [NSColor blackColor], 2.0, nil);
     CGFloat headerWidth = 12.0 + matrix.size.width + 20.0 + 11.0 + live.size.width + 14.0 + sync.size.width;
 
     _dateFormatter.timeZone = [NSTimeZone localTimeZone];
-    CGFloat dateWidth = CTText([_dateFormatter stringFromDate:now],
-                               @"Menlo-Regular", kCTDateFontSize, [NSColor blackColor], 0.6, nil).size.width;
+    CGFloat dateWidth = 0.0;
+    if (self.showsDateColumn) {
+        dateWidth = CTText([_dateFormatter stringFromDate:now],
+                           @"Menlo-Regular", kCTDateFontSize, [NSColor blackColor], 0.6, nil).size.width;
+    }
     CGFloat timeWidth = CTText(@"00:00:00", @"Menlo-Bold", kCTTimeFontSize,
                                [NSColor blackColor], 1.0, nil).size.width;
 
@@ -252,7 +266,8 @@ static NSDateFormatter *CTFormatter(NSString *format) {
         maxLabelWidth = MAX(maxLabelWidth, empty.size.width);
     }
 
-    CGFloat rowWidth = kCTDateOffset + dateWidth + kCTDateGap + timeWidth + kCTLabelGap + maxLabelWidth;
+    CGFloat dateColumnWidth = self.showsDateColumn ? dateWidth + kCTDateGap : 0.0;
+    CGFloat rowWidth = kCTDateOffset + dateColumnWidth + timeWidth + kCTLabelGap + maxLabelWidth;
     CGFloat width = ceil(2.0 * kCTPadX + MAX(headerWidth, rowWidth));
 
     NSUInteger rows = MAX((NSUInteger)1, zones.count);

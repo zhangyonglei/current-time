@@ -12,10 +12,12 @@
 ## 2. 主窗口
 
 - 标题 `Current Time`；窗口背景默认纯黑 `#000000`，可经右键菜单改色；不可手动缩放；始终置顶（`NSFloatingWindowLevel`，layer 3）；应用失活时仍保持可见。
-- 右键菜单：窗口任意位置（含标题栏）右键弹出 `About Current Time` 与 `Set Window Background`；后者子菜单含 `Default Black` 与 `Choose Color…`（系统 `NSColorPanel`）。
+- 右键菜单：窗口任意位置（含标题栏）右键弹出 `About Current Time`、`Set Window Background`、`Set Window Opacity` 与 `Set Date Column`；背景子菜单含 `Default Black` 与 `Choose Color…`（系统 `NSColorPanel`），透明度子菜单含 100%、90% … 30% 预设档位，日期列子菜单含 `Show Date` / `Hide Date`，当前选项均带勾选标记。
 - 背景色写入 `NSUserDefaults`（`CTWindowBackgroundColor`，sRGB 四分量），启动时恢复；`Default Black` 清除该项。
+- 窗口透明度经 `NSWindow.alphaValue` 应用，范围 0.3–1.0；值写入 `NSUserDefaults`（`CTWindowOpacity`），启动时恢复，选 100% 时清除该项。
+- 日期列默认显示，可经右键菜单隐藏；隐藏时时间列接管日期列位置、页眉只保留 `::`（`TIMEZONE MATRIX` 文案隐藏）、窗口宽度按内容收窄（默认 376→260pt）并保持中心。状态写入 `NSUserDefaults`（`CTShowsDateColumn`），选 `Show Date` 时清除该项。
 - 对比度自适应：按背景相对亮度（WCAG 分界 0.179）决定加深或提亮；时间/日期/标签目标 ≥ 4.5:1，序号/页眉等次要文字 ≥ 3.5:1；浅色底停用文字辉光、扫描线转深色；窗口 `appearance` 同步 `Aqua` / `DarkAqua`。
-- 页眉：左侧 `:: TIMEZONE MATRIX`（整体右移 12pt，避免与左上角取景框相贴），右侧 `● LIVE / SYNC 1s`；不再显示 `CURRENT TIME`。
+- 页眉：左侧 `:: TIMEZONE MATRIX`（整体右移 12pt，避免与左上角取景框相贴），右侧 `● LIVE / SYNC 1s`；不再显示 `CURRENT TIME`；隐藏日期列时左侧只保留 `::`，`TIMEZONE MATRIX` 文案隐藏。
 - 每行内容：序号、日期、时间、时区标签。不显示 `UTC±hh:mm` 偏移；不显示作者、Copyright、编译时间、版本号等底部信息。
 - 排版基准：时间 24pt、日期 14pt、时区标签 15.5pt、序号 9.5pt；行高 30pt，行间只留约 2pt 空隙。
 - 尺寸自适应：宽度 = 行内容宽度 + 左右各 24pt 对称留白；高度由时区行数决定（默认 4 行约 376×196pt）。标签变长或时区增减时自动调整，并保持窗口中心位置。
@@ -66,3 +68,5 @@
 - 新增右键菜单（窗口任意位置，含标题栏）：`About Current Time`、`Set Window Background`（`Default Black` / `Choose Color…`）。
 - 窗口背景支持取色并持久化到 `NSUserDefaults`；启动时恢复，`Default Black` 可清除。
 - 新增背景亮度自适应配色：文字/扫描线/角标按对比度目标自动调整，浅色底关闭辉光，标题栏外观同步切换。
+- 新增右键菜单 `Set Window Opacity`：100%–30% 预设档位，`alphaValue` 即时生效并持久化到 `NSUserDefaults`（`CTWindowOpacity`），启动时恢复，当前档位显示勾选。
+- 新增右键菜单 `Set Date Column`：`Show Date` / `Hide Date` 切换日期列，隐藏时页眉只保留 `::`（`TIMEZONE MATRIX` 文案隐藏）、窗口按内容收窄（376→260pt）并保持居中；状态持久化到 `NSUserDefaults`（`CTShowsDateColumn`），默认显示。
