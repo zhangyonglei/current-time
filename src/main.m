@@ -12,6 +12,25 @@ static const CGFloat kWindowHeight = 216.0;
 static const CGFloat kAboutWidth = 420.0;
 static const CGFloat kAboutHeight = 300.0;
 
+static NSString *const kCTBackgroundColorKey = @"CTWindowBackgroundColor";
+
+/// 主窗口：右键在窗口任意位置（含标题栏）弹出快捷菜单。
+@interface CTClockWindow : NSWindow
+@property (nonatomic, strong) NSMenu *contextMenu;
+@end
+
+@implementation CTClockWindow
+
+- (void)sendEvent:(NSEvent *)event {
+    if (event.type == NSEventTypeRightMouseDown && self.contextMenu != nil) {
+        [NSMenu popUpContextMenu:self.contextMenu withEvent:event forView:self.contentView];
+        return;
+    }
+    [super sendEvent:event];
+}
+
+@end
+
 /// 关于窗口：Esc 关闭。
 @interface CTAboutWindow : NSWindow
 @end
@@ -72,6 +91,14 @@ static NSString *CTResolveConfigPath(void) {
 @property (nonatomic) NSTimeInterval configMTime;
 - (BOOL)renderToFile:(NSString *)path;
 - (BOOL)renderAboutToFile:(NSString *)path;
+- (NSMenu *)buildContextMenu;
+- (NSColor *)savedWindowBackground;
+- (void)applyWindowBackground:(NSColor *)color persist:(BOOL)persist;
+- (BOOL)isWindowBackgroundDefault;
+- (void)windowBackgroundColorChanged:(NSColorPanel *)panel;
+- (void)showAbout:(id)sender;
+- (void)resetWindowBackground:(id)sender;
+- (void)chooseWindowBackgroundColor:(id)sender;
 @end
 
 @implementation CTAppDelegate
@@ -80,6 +107,7 @@ static NSString *CTResolveConfigPath(void) {
     (void)notification;
     [self buildMainMenu];
     [self buildWindow];
+    [self applyWindowBackground:[self savedWindowBackground] persist:NO];
     self.configPath = CTResolveConfigPath();
     [self reloadZonesForce:YES];
     [self.window center];
@@ -102,10 +130,10 @@ static NSString *CTResolveConfigPath(void) {
 - (void)buildWindow {
     NSWindowStyleMask style = NSWindowStyleMaskTitled | NSWindowStyleMaskClosable |
                               NSWindowStyleMaskMiniaturizable;
-    NSWindow *window = [[NSWindow alloc] initWithContentRect:NSMakeRect(0, 0, kWindowWidth, kWindowHeight)
-                                                   styleMask:style
-                                                     backing:NSBackingStoreBuffered
-                                                       defer:NO];
+    CTClockWindow *window = [[CTClockWindow alloc] initWithContentRect:NSMakeRect(0, 0, kWindowWidth, kWindowHeight)
+                                                             styleMask:style
+                                                               backing:NSBackingStoreBuffered
+                                                                 defer:NO];
     window.title = @"Current Time";
     window.appearance = [NSAppearance appearanceNamed:NSAppearanceNameDarkAqua];
     window.backgroundColor = [NSColor blackColor];
@@ -115,9 +143,11 @@ static NSString *CTResolveConfigPath(void) {
     window.collectionBehavior = NSWindowCollectionBehaviorFullScreenNone;
     window.level = NSFloatingWindowLevel;
     window.hidesOnDeactivate = NO;
+    window.contextMenu = [self buildContextMenu];
 
     CTClockView *view = [[CTClockView alloc] initWithFrame:NSMakeRect(0, 0, kWindowWidth, kWindowHeight)];
     view.autoresizingMask = NSViewWidthSizable | NSViewHeightSizable;
+    view.menu = window.contextMenu;
     window.contentView = view;
     [window makeKeyAndOrderFront:nil];
 
@@ -185,6 +215,109 @@ static NSString *CTResolveConfigPath(void) {
     [viewMenu addItem:close];
 
     NSApp.mainMenu = menuBar;
+}
+
+- (NSMenu *)buildContextMenu {
+    NSMenu *menu = [[NSMenu alloc] initWithTitle:@"Current Time"];
+
+    NSMenuItem *about = [menu addItemWithTitle:@"About Current Time"
+                                        action:@selector(showAbout:)
+                                 keyEquivalent:@""];
+    about.target = self;
+
+    NSMenuItem *background = [[NSMenuItem alloc] initWithTitle:@"Set Window Background"
+                                                        action:nil
+                                                 keyEquivalent:@""];
+    NSMenu *backgroundMenu = [[NSMenu alloc] initWithTitle:@"Set Window Background"];
+    NSMenuItem *black = [backgroundMenu addItemWithTitle:@"Default Black"
+                                                  action:@selector(resetWindowBackground:)
+                                           keyEquivalent:@""];
+    black.target = self;
+    NSMenuItem *choose = [backgroundMenu addItemWithTitle:@"Choose Color…"
+                                                   action:@selector(chooseWindowBackgroundColor:)
+                                            keyEquivalent:@""];
+    choose.target = self;
+    background.submenu = backgroundMenu;
+    [menu addItem:background];
+
+    return menu;
+}
+
+- (BOOL)validateMenuItem:(NSMenuItem *)item {
+    if (item.action == @selector(resetWindowBackground:)) {
+        item.state = [self isWindowBackgroundDefault] ? NSControlStateValueOn : NSControlStateValueOff;
+    }
+    return YES;
+}
+
+#pragma mark - 窗口背景
+
+- (NSColor *)savedWindowBackground {
+    NSArray<NSNumber *> *components = [[NSUserDefaults standardUserDefaults] arrayForKey:kCTBackgroundColorKey];
+    if (components.count != 4) {
+        return [NSColor blackColor];
+    }
+    return [NSColor colorWithSRGBRed:components[0].doubleValue
+                               green:components[1].doubleValue
+                                blue:components[2].doubleValue
+                               alpha:components[3].doubleValue];
+}
+
+- (void)applyWindowBackground:(NSColor *)color persist:(BOOL)persist {
+    NSColor *srgb = [color colorUsingColorSpace:[NSColorSpace sRGBColorSpace]] ?: [NSColor blackColor];
+    srgb = [srgb colorWithAlphaComponent:1.0];
+
+    self.clockView.backgroundColor = srgb;
+    self.window.backgroundColor = srgb;
+    self.window.appearance = [NSAppearance appearanceNamed:
+                              [CTClockView isLightBackgroundColor:srgb] ? NSAppearanceNameAqua
+                                                                        : NSAppearanceNameDarkAqua];
+    [self.clockView setNeedsDisplay:YES];
+
+    if (persist) {
+        NSUserDefaults *defaults = [NSUserDefaults standardUserDefaults];
+        [defaults setObject:@[@(srgb.redComponent), @(srgb.greenComponent),
+                              @(srgb.blueComponent), @(srgb.alphaComponent)]
+                     forKey:kCTBackgroundColorKey];
+    }
+}
+
+- (BOOL)isWindowBackgroundDefault {
+    NSColor *color = [self.clockView.backgroundColor colorUsingColorSpace:[NSColorSpace sRGBColorSpace]];
+    return color.redComponent < 0.002 && color.greenComponent < 0.002 && color.blueComponent < 0.002;
+}
+
+- (void)resetWindowBackground:(id)sender {
+    (void)sender;
+    NSColorPanel *panel = [NSColorPanel sharedColorPanel];
+    [panel orderOut:nil];
+    [[NSUserDefaults standardUserDefaults] removeObjectForKey:kCTBackgroundColorKey];
+    [self applyWindowBackground:[NSColor blackColor] persist:NO];
+}
+
+- (void)chooseWindowBackgroundColor:(id)sender {
+    (void)sender;
+    NSColorPanel *panel = [NSColorPanel sharedColorPanel];
+    panel.showsAlpha = NO;
+    panel.continuous = YES;
+    panel.target = nil;
+    panel.action = NULL;
+    panel.color = self.clockView.backgroundColor;
+    panel.target = self;
+    panel.action = @selector(windowBackgroundColorChanged:);
+    [panel makeKeyAndOrderFront:nil];
+    if (@available(macOS 14.0, *)) {
+        [NSApp activate];
+    } else {
+        [NSApp activateIgnoringOtherApps:YES];
+    }
+}
+
+- (void)windowBackgroundColorChanged:(NSColorPanel *)panel {
+    if (!panel.isVisible) {
+        return;
+    }
+    [self applyWindowBackground:panel.color persist:YES];
 }
 
 - (void)showAbout:(id)sender {

@@ -9,6 +9,12 @@ NS_ASSUME_NONNULL_BEGIN
 /// 时区列表；赋值后立即重绘。
 @property (nonatomic, copy) NSArray<CTZone *> *zones;
 
+/// 窗口背景色，默认纯黑；赋值后立即重绘。
+@property (nonatomic, strong) NSColor *backgroundColor;
+
+/// 背景亮度高于 WCAG 分界（0.179）时，窗口改用浅色外观与深色文字。
++ (BOOL)isLightBackgroundColor:(NSColor *)color;
+
 /// 依据当前时区标签与字体计算出的紧凑窗口内容尺寸。
 - (NSSize)preferredContentSize;
 

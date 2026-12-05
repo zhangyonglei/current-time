@@ -15,10 +15,12 @@
 | 不使用框架，原生程序 | 仅链接系统 Cocoa（AppKit/CoreGraphics），单文件可执行程序 |
 | 控制 CPU / MEM / 体积 | 1 Hz 对齐重绘；无后台线程；发布包约 348 KB |
 | 窗口标题 | `Current Time` |
-| 窗口背景 | 纯黑 `#000000` |
+| 窗口背景 | 默认纯黑 `#000000`；右键菜单可换色并在下次启动恢复 |
 | 窗口行为 | 始终置顶（floating level）；宽度按内容自适应，左右留白对称，行距紧凑 |
+| 右键菜单 | 窗口任意位置（含标题栏）右键：`About Current Time` / `Set Window Background`（默认黑或取色器） |
 | 多时区显示 | 默认 CST / UTC / GMT / PST，顺序与标签可配置；不显示 UTC 偏移 |
 | 黑客高级感 | 荧光配色、文字辉光、扫描线、四角取景框、闪烁光标、LIVE 指示 |
+| 自适应对比度 | 换背景色后按亮度自动加深/提亮文字、扫描线与角标，标题栏外观同步切换 |
 | 关于窗口 | 图标、版本号、编译时间、作者 Zhang Yonglei、Copyright，独立自绘窗口（菜单 `About Current Time`） |
 | 编译信息自动更新 | 每次 `make build` 自动递增版本号并刷新编译时间 |
 
@@ -100,9 +102,12 @@ tools/
 ## 说明
 
 - 主窗口只显示各时区时间；作者、版权、编译时间与版本号都在 `About Current Time`（⌘W 或 Esc 关闭）。
+- 右键窗口任意位置（含标题栏）可打开 `About Current Time` 或 `Set Window Background`；后者可选 `Default Black` 或 `Choose Color…` 调出系统取色器。
+- 背景色写入 `NSUserDefaults`（`CTWindowBackgroundColor`），重启后自动恢复；`Default Black` 清除该项。
+- 文字、扫描线、角标按背景相对亮度自动调整明暗（时间/日期/标签对比度目标 ≥ 4.5:1），浅色底关闭辉光；标题栏外观同步在深色/浅色间切换。
 - 主窗口页眉左侧为 `:: TIMEZONE MATRIX`（右移 12pt 避开左上角标），右侧为 `● LIVE / SYNC 1s`，不再显示 `CURRENT TIME`。
 - 主窗口始终置顶，并随配置的标签长度与时区数量自动调整宽高（默认 4 个时区约 376×196pt，左右各 24pt 对称留白）。
 - 时间字号 24pt、行距 30pt，只留约 2pt 的行间空隙；窗口禁止手动缩放以保持排版。
 - 时区数据来自系统 zoneinfo，DST 切换由系统时区规则自动处理。
-- 采用深色标题栏以贴合纯黑界面；标题仍为 `Current Time`。
+- 采用随背景亮度自适应的标题栏外观（深色底用深色外观，浅色底用浅色外观）；标题仍为 `Current Time`。
 - 使用 ad-hoc 签名，本机可直接运行；分发到其他机器需自行签名/公证。

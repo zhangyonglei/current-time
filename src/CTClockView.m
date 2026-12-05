@@ -19,6 +19,54 @@ static NSColor *CTColor(CGFloat r, CGFloat g, CGFloat b, CGFloat a) {
     return [NSColor colorWithSRGBRed:r green:g blue:b alpha:a];
 }
 
+static CGFloat CTLinearComponent(CGFloat component) {
+    return component <= 0.03928 ? component / 12.92 : pow((component + 0.055) / 1.055, 2.4);
+}
+
+static CGFloat CTRelativeLuminance(NSColor *color) {
+    NSColor *srgb = [color colorUsingColorSpace:[NSColorSpace sRGBColorSpace]];
+    if (srgb == nil) {
+        return 0.0;
+    }
+    CGFloat r = 0.0, g = 0.0, b = 0.0, a = 0.0;
+    [srgb getRed:&r green:&g blue:&b alpha:&a];
+    return 0.2126 * CTLinearComponent(r) +
+           0.7152 * CTLinearComponent(g) +
+           0.0722 * CTLinearComponent(b);
+}
+
+static CGFloat CTContrastRatio(CGFloat luminance1, CGFloat luminance2) {
+    CGFloat brighter = MAX(luminance1, luminance2);
+    CGFloat darker = MIN(luminance1, luminance2);
+    return (brighter + 0.05) / (darker + 0.05);
+}
+
+/// 保持色相，向黑或白逐步靠拢，直到与背景达到目标对比度。
+static NSColor *CTReadableColor(NSColor *color, CGFloat backgroundLuminance, CGFloat targetContrast) {
+    NSColor *srgb = [color colorUsingColorSpace:[NSColorSpace sRGBColorSpace]];
+    if (srgb == nil) {
+        return color;
+    }
+    CGFloat r = 0.0, g = 0.0, b = 0.0, a = 1.0;
+    [srgb getRed:&r green:&g blue:&b alpha:&a];
+    if (CTContrastRatio(CTRelativeLuminance(srgb), backgroundLuminance) >= targetContrast) {
+        return srgb;
+    }
+
+    BOOL darken = backgroundLuminance > 0.179;
+    for (int step = 1; step <= 20; step++) {
+        CGFloat t = (CGFloat)step / 20.0;
+        CGFloat nr = darken ? r * (1.0 - t) : r + (1.0 - r) * t;
+        CGFloat ng = darken ? g * (1.0 - t) : g + (1.0 - g) * t;
+        CGFloat nb = darken ? b * (1.0 - t) : b + (1.0 - b) * t;
+        NSColor *candidate = CTColor(nr, ng, nb, a);
+        if (CTContrastRatio(CTRelativeLuminance(candidate), backgroundLuminance) >= targetContrast) {
+            return candidate;
+        }
+    }
+    return darken ? [NSColor blackColor] : [NSColor whiteColor];
+}
+
 static NSAttributedString *CTText(NSString *text,
                                   NSString *fontName,
                                   CGFloat size,
@@ -71,6 +119,7 @@ static NSDateFormatter *CTFormatter(NSString *format) {
     if (self) {
         _dateFormatter = CTFormatter(@"yyyy-MM-dd");
         _timeFormatter = CTFormatter(@"HH:mm:ss");
+        _backgroundColor = [NSColor blackColor];
     }
     return self;
 }
@@ -83,18 +132,21 @@ static NSDateFormatter *CTFormatter(NSString *format) {
     (void)dirtyRect;
     NSRect bounds = self.bounds;
 
-    CTFillRect(bounds, [NSColor blackColor]);
+    NSColor *background = self.backgroundColor ?: [NSColor blackColor];
+    CGFloat backgroundLuminance = CTRelativeLuminance(background);
+    CTFillRect(bounds, background);
 
-    [self drawScanlinesInRect:bounds];
+    [self drawScanlinesInRect:bounds backgroundLuminance:backgroundLuminance];
 
     NSDate *now = [NSDate date];
     NSRect content = NSInsetRect(bounds, kCTPadX, kCTPadY);
 
-    NSColor *timeColor = CTColor(0.84, 1.00, 0.25, 1.0);
-    NSColor *dateColor = CTColor(0.40, 0.66, 0.34, 1.0);
-    NSColor *labelColor = CTColor(1.00, 0.70, 0.16, 1.0);
-    NSColor *dimColor = CTColor(0.34, 0.52, 0.32, 1.0);
-    NSColor *lineColor = CTColor(0.32, 0.62, 0.30, 0.32);
+    NSColor *timeColor = CTReadableColor(CTColor(0.84, 1.00, 0.25, 1.0), backgroundLuminance, 4.5);
+    NSColor *dateColor = CTReadableColor(CTColor(0.40, 0.66, 0.34, 1.0), backgroundLuminance, 4.5);
+    NSColor *labelColor = CTReadableColor(CTColor(1.00, 0.70, 0.16, 1.0), backgroundLuminance, 4.5);
+    NSColor *dimColor = CTReadableColor(CTColor(0.34, 0.52, 0.32, 1.0), backgroundLuminance, 3.5);
+    NSColor *lineBase = CTReadableColor(CTColor(0.32, 0.62, 0.30, 1.0), backgroundLuminance, 3.0);
+    NSColor *lineColor = [lineBase colorWithAlphaComponent:0.40];
 
     // 右上状态行
     CGFloat headerCenterY = NSMaxY(content) - 7.0;
@@ -122,10 +174,13 @@ static NSDateFormatter *CTFormatter(NSString *format) {
     CGFloat rowsBottom = NSMinY(content) + kCTBottomInset;
     CGFloat rowHeight = zones.count > 0 ? (rowsTop - rowsBottom) / zones.count : 0.0;
 
-    NSShadow *glow = [[NSShadow alloc] init];
-    glow.shadowColor = CTColor(0.84, 1.00, 0.25, 0.45);
-    glow.shadowBlurRadius = 7.0;
-    glow.shadowOffset = NSMakeSize(0.0, 0.0);
+    NSShadow *glow = nil;
+    if (backgroundLuminance < 0.3) {
+        glow = [[NSShadow alloc] init];
+        glow.shadowColor = [timeColor colorWithAlphaComponent:0.45];
+        glow.shadowBlurRadius = 7.0;
+        glow.shadowOffset = NSMakeSize(0.0, 0.0);
+    }
 
     for (NSUInteger i = 0; i < zones.count; i++) {
         CTZone *zone = zones[i];
@@ -161,7 +216,12 @@ static NSDateFormatter *CTFormatter(NSString *format) {
     }
 
     // 四角取景框
-    [self drawCornerBracketsInRect:content color:CTColor(0.32, 0.62, 0.30, 0.5)];
+    [self drawCornerBracketsInRect:content color:[lineBase colorWithAlphaComponent:0.5]];
+}
+
++ (BOOL)isLightBackgroundColor:(NSColor *)color {
+    // WCAG 的黑白分界亮度：高于此值改用深色文字/浅色窗口外观。
+    return CTRelativeLuminance(color) > 0.179;
 }
 
 - (NSSize)preferredContentSize {
@@ -201,8 +261,9 @@ static NSDateFormatter *CTFormatter(NSString *format) {
     return NSMakeSize(width, height);
 }
 
-- (void)drawScanlinesInRect:(NSRect)rect {
-    [[NSColor colorWithWhite:1.0 alpha:0.022] setFill];
+- (void)drawScanlinesInRect:(NSRect)rect backgroundLuminance:(CGFloat)backgroundLuminance {
+    BOOL light = backgroundLuminance > 0.179;
+    [[NSColor colorWithWhite:(light ? 0.0 : 1.0) alpha:(light ? 0.03 : 0.022)] setFill];
     for (CGFloat y = NSMinY(rect); y < NSMaxY(rect); y += 3.0) {
         NSRectFillUsingOperation(NSMakeRect(NSMinX(rect), y, rect.size.width, 1.0),
                                  NSCompositingOperationSourceOver);
