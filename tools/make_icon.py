@@ -6,6 +6,7 @@
 import math
 import os
 import shutil
+import struct
 import subprocess
 
 from PIL import Image, ImageChops, ImageDraw, ImageFilter
@@ -134,6 +135,74 @@ def build_master():
     return canvas
 
 
+def find_pngcrush():
+    """Xcode 自带的 pngcrush；找不到时返回 None。"""
+    try:
+        result = subprocess.run(["xcrun", "--find", "pngcrush"],
+                                capture_output=True, text=True, check=True)
+        path = result.stdout.strip()
+        if path:
+            return path
+    except (OSError, subprocess.CalledProcessError):
+        pass
+    return shutil.which("pngcrush")
+
+
+def crush_pngs(directory, pngcrush):
+    """逐个 PNG 无损重压；pngcrush 不可用时保留原图。"""
+    if pngcrush is None:
+        return
+    for name in sorted(os.listdir(directory)):
+        if not name.endswith(".png"):
+            continue
+        src = os.path.join(directory, name)
+        tmp = src + ".crushed"
+        try:
+            subprocess.run([pngcrush, "-q", "-brute", src, tmp],
+                           check=True, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+            os.replace(tmp, src)
+        except (OSError, subprocess.CalledProcessError):
+            if os.path.exists(tmp):
+                os.remove(tmp)
+
+
+def shrink_icns_pngs(path, iconset):
+    """用 iconset 里的同尺寸 PNG 替换 icns 中被 iconutil 重新编码变大的 PNG 块。"""
+    with open(path, "rb") as f:
+        data = f.read()
+    signature = b"\x89PNG\r\n\x1a\n"
+
+    by_size = {}
+    for name in os.listdir(iconset):
+        if not name.endswith(".png"):
+            continue
+        file_path = os.path.join(iconset, name)
+        with Image.open(file_path) as image:
+            with open(file_path, "rb") as f:
+                by_size[image.size] = f.read()
+
+    chunks = []
+    offset = 8
+    while offset + 8 <= len(data):
+        chunk_type = data[offset:offset + 4]
+        length = struct.unpack(">I", data[offset + 4:offset + 8])[0]
+        if length < 8 or offset + length > len(data):
+            break
+        payload = data[offset + 8:offset + length]
+        if payload[:8] == signature:
+            width, height = struct.unpack(">II", payload[16:24])
+            payload = by_size.get((width, height), payload)
+        chunks.append((chunk_type, payload))
+        offset += length
+
+    out = bytearray(b"icns\x00\x00\x00\x00")
+    for chunk_type, payload in chunks:
+        out += chunk_type + struct.pack(">I", len(payload) + 8) + payload
+    out[4:8] = struct.pack(">I", len(out))
+    with open(path, "wb") as f:
+        f.write(out)
+
+
 def export(canvas):
     os.makedirs(ASSETS, exist_ok=True)
     os.makedirs(BUILD, exist_ok=True)
@@ -166,7 +235,9 @@ def export(canvas):
             image.putalpha(alpha)
         image.save(os.path.join(ICONSET, name), "PNG", optimize=True)
 
+    crush_pngs(ICONSET, find_pngcrush())
     subprocess.run(["iconutil", "-c", "icns", ICONSET, "-o", ICNS], check=True)
+    shrink_icns_pngs(ICNS, ICONSET)
     print("icon:", ICNS, os.path.getsize(ICNS), "bytes")
 
 

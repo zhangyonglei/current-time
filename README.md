@@ -13,7 +13,7 @@
 | 需求 | 实现 |
 | --- | --- |
 | 不使用框架，原生程序 | 仅链接系统 Cocoa / ServiceManagement，单文件可执行程序 |
-| 控制 CPU / MEM / 体积 | 显示秒时 1 Hz 对齐重绘，隐藏秒时按分钟刷新；无后台线程；发布包约 384 KB |
+| 控制 CPU / MEM / 体积 | 显示秒时 1 Hz 对齐重绘，隐藏秒时按分钟刷新；无后台线程；发布包约 236 KB |
 | 窗口标题 | `Current Time` |
 | 窗口背景 | 默认纯黑 `#000000`；右键菜单可换色并在下次启动恢复 |
 | 窗口透明度 | 右键菜单 `Set Window Opacity` 可选 100%–30%；写入 `NSUserDefaults`，下次启动恢复 |
@@ -38,7 +38,7 @@
 make build     # 编译打包 build/CurrentTime.app（版本号自增）
 make run       # 构建并启动
 make render    # 离屏渲染主窗口与关于窗口预览（build/preview*.png）
-make icon      # 重新生成 assets/CurrentTime.icns（需要 Pillow）
+make icon      # 重新生成 assets/CurrentTime.icns（需要 Pillow 与 Xcode 自带 pngcrush）
 make test      # 运行时区配置解析测试
 make install   # 构建并复制到 /Applications
 make clean     # 清理产物
@@ -78,15 +78,16 @@ PST  = America/Los_Angeles
 
 `assets/CurrentTime.icns`：黑底霓虹表盘（12 刻度环、经线球体、10:10 指针、琥珀秒针与刻度弧），
 与界面同色系。由 `tools/make_icon.py` 用 Pillow 以 2× 超采样绘制，再按 macOS 图标规格生成
-16–1024 全尺寸；大尺寸量化为 256 色以压缩体积。
+16–1024 全尺寸；大尺寸量化为 256 色，并用 Xcode 自带 `pngcrush` 无损重压后回填 icns 内部
+PNG 块，图标约 **112 KB**（较 `iconutil` 默认输出小一半以上，像素不变）。
 
 ## 资源占用
 
 在 Apple Silicon / macOS 27 上实测：
 
-- 发布包 **384 KB**，其中可执行文件 **120 KB**、图标 **247 KB**（`-O2` + `-Wl,-dead_strip` + `strip -x`，无字体资源）
-- 常驻内存：RSS 约 **22–33 MB**（隐藏秒时更低），physical footprint 约 **35 MB**（AppKit 基线，含共享框架）
-- 空闲 CPU：显示秒时约 **0.6%–0.8%**（1 Hz 整窗刷新，每次约 7 ms）；隐藏秒时改为每分钟对齐刷新，平均 **≈0.0%**，仅整分时有一次短峰值
+- 发布包 **236 KB**，其中可执行文件 **104 KB**、图标 **112 KB**（`-Oz` + `-Wl,-dead_strip` + `strip -x`，无字体资源）
+- 常驻内存：RSS 约 **27–30 MB**，physical footprint 约 **27–30 MB**（AppKit 基线，含共享框架）
+- 空闲 CPU：显示秒时约 **0.3%–0.4%**（1 Hz 整窗刷新）；隐藏秒时改为每分钟对齐刷新，平均 **≈0.0%**，仅整分时有一次短峰值
 - 窗口被完全遮挡、最小化或隐藏时暂停刷新，CPU 降至 **0.0%**，恢复可见后立即重绘并继续
 - 启动到主窗口出现在屏幕约 **220 ms**（进程入口前约 28 ms，`NSApplication` 初始化约 88 ms，窗口构建与上屏约 90 ms）
 - 无第三方库、无网络请求、无后台线程
@@ -106,7 +107,7 @@ assets/
   CurrentTime.icns 应用图标（16–1024 全尺寸）
 tools/
   build.sh         版本自增、生成头文件、编译、打包、ad-hoc 签名
-  make_icon.py     图标生成脚本（Pillow）
+  make_icon.py     图标生成与 pngcrush 无损压缩脚本（Pillow）
 ```
 
 ## 说明

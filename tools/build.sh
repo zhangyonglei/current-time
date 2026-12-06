@@ -83,7 +83,7 @@ EOF
 printf 'APPL????' > "$APP/Contents/PkgInfo"
 
 xcrun --sdk macosx clang \
-    -fobjc-arc -O2 -Wall -Wextra \
+    -fobjc-arc -Oz -Wall -Wextra \
     -mmacosx-version-min=11.0 \
     -Wl,-dead_strip \
     -x objective-c \
