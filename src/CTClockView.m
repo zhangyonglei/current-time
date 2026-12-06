@@ -396,8 +396,8 @@ static void CTDrawSegmentTextAtY(NSString *text,
 
     CGFloat glyphWidth = size * 0.52;
     CGFloat glyphHeight = CTSegmentGlyphHeight(size);
-    CGFloat thickness = size * 0.085;
-    CGFloat dotSize = thickness * 1.15;
+    CGFloat thickness = size * 0.105;
+    CGFloat dotSize = thickness * 1.2;
     CGMutablePathRef segments = CGPathCreateMutable();
     CGMutablePathRef dots = CGPathCreateMutable();
 
@@ -643,14 +643,23 @@ static NSDateFormatter *CTFormatter(NSString *format) {
     // 隐藏秒时按分钟刷新，LIVE 圆点常亮；显示秒时按秒闪烁。
     BOOL blinkOn = !self.showsSeconds || ((NSInteger)now.timeIntervalSince1970 % 2) == 0;
 
-    NSString *matrixText = self.showsDateColumn ? @":: TIMEZONE MATRIX" : @"::";
+    NSString *syncText = self.showsSeconds ? @"SYNC 1s" : @"SYNC 60s";
+    NSAttributedString *sync = CTText(syncText, @"Menlo-Regular", 10.0, dimColor, 1.4, nil);
+    NSAttributedString *live = CTText(@"LIVE", @"Menlo-Bold", 10.0, labelColor, 1.6, nil);
+    CGFloat statusWidth = 11.0 + live.size.width + 14.0 + sync.size.width;
+
+    // 页眉文案是次要信息：宽度不够时只保留 "::"，让窗口宽度由时间行决定。
+    BOOL showMatrixTitle = NO;
+    if (self.showsDateColumn) {
+        NSAttributedString *fullMatrix = CTText(@":: TIMEZONE MATRIX", @"Menlo-Bold", 10.5,
+                                                dimColor, 2.0, nil);
+        showMatrixTitle = (12.0 + fullMatrix.size.width + 20.0 + statusWidth) <= content.size.width;
+    }
+    NSString *matrixText = showMatrixTitle ? @":: TIMEZONE MATRIX" : @"::";
     NSAttributedString *matrix = CTText(matrixText, @"Menlo-Bold", 10.5, dimColor, 2.0, nil);
     CTDrawCenteredAtY(matrix, NSMinX(content) + 12.0, headerCenterY);
 
-    NSString *syncText = self.showsSeconds ? @"SYNC 1s" : @"SYNC 60s";
-    NSAttributedString *sync = CTText(syncText, @"Menlo-Regular", 10.0, dimColor, 1.4, nil);
     CTDrawRightAligned(sync, NSMaxX(content), headerCenterY);
-    NSAttributedString *live = CTText(@"LIVE", @"Menlo-Bold", 10.0, labelColor, 1.6, nil);
     CTDrawRightAligned(live, NSMaxX(content) - sync.size.width - 14.0, headerCenterY);
     CGFloat liveLeft = NSMaxX(content) - sync.size.width - 14.0 - live.size.width;
     CTFillRect(NSMakeRect(liveLeft - 11.0, headerCenterY - 2.5, 5.0, 5.0),
@@ -781,9 +790,13 @@ static NSDateFormatter *CTFormatter(NSString *format) {
     NSAttributedString *live = CTText(@"LIVE", @"Menlo-Bold", 10.0, [NSColor blackColor], 1.6, nil);
     NSString *syncText = self.showsSeconds ? @"SYNC 1s" : @"SYNC 60s";
     NSAttributedString *sync = CTText(syncText, @"Menlo-Regular", 10.0, [NSColor blackColor], 1.4, nil);
-    NSString *matrixText = self.showsDateColumn ? @":: TIMEZONE MATRIX" : @"::";
-    NSAttributedString *matrix = CTText(matrixText, @"Menlo-Bold", 10.5, [NSColor blackColor], 2.0, nil);
-    CGFloat headerWidth = 12.0 + matrix.size.width + 20.0 + 11.0 + live.size.width + 14.0 + sync.size.width;
+    NSAttributedString *fullMatrix = CTText(@":: TIMEZONE MATRIX", @"Menlo-Bold", 10.5,
+                                            [NSColor blackColor], 2.0, nil);
+    NSAttributedString *compactMatrix = CTText(@"::", @"Menlo-Bold", 10.5,
+                                               [NSColor blackColor], 2.0, nil);
+    CGFloat statusWidth = 11.0 + live.size.width + 14.0 + sync.size.width;
+    CGFloat fullHeaderWidth = 12.0 + fullMatrix.size.width + 20.0 + statusWidth;
+    CGFloat compactHeaderWidth = 12.0 + compactMatrix.size.width + 20.0 + statusWidth;
 
     _dateFormatter.timeZone = [NSTimeZone localTimeZone];
     CGFloat dateWidth = 0.0;
@@ -820,6 +833,10 @@ static NSDateFormatter *CTFormatter(NSString *format) {
     CGFloat dateColumnWidth = self.showsDateColumn ? dateWidth + kCTDateGap : 0.0;
     CGFloat rowWidth = kCTDateOffset + dateColumnWidth + timeWidth + ampmColumn + weekdayWidth +
                        kCTLabelGap + maxLabelWidth;
+    CGFloat headerWidth = self.showsDateColumn ? fullHeaderWidth : compactHeaderWidth;
+    if (headerWidth > rowWidth) {
+        headerWidth = compactHeaderWidth;
+    }
     CGFloat width = ceil(2.0 * kCTPadX + MAX(headerWidth, rowWidth));
 
     NSUInteger rows = MAX((NSUInteger)1, zones.count);

@@ -119,8 +119,8 @@ tools/
 - 透明度写入 `NSUserDefaults`（`CTWindowOpacity`，0.3–1.0），重启后自动恢复；选择 100% 时清除该项，菜单中当前档位带勾选标记。
 - 日期列默认显示，可隐藏；隐藏时时间列接管日期列位置、页眉只保留 `::`（`TIMEZONE MATRIX` 文案隐藏）、窗口按内容收窄并保持居中。状态写入 `NSUserDefaults`（`CTShowsDateColumn`），选择 `Show Date` 时清除该项。
 - 周几列默认显示在时间之后、时区标签之前（`Mon` / `Tue` / …，按其所在时区的当地星期），可独立隐藏；隐藏时窗口收窄约 33pt 并保持居中。状态写入 `NSUserDefaults`（`CTShowsWeekday`），选择 `Show Weekday` 时清除该项。
-- 秒默认显示（`HH:mm:ss`），可独立隐藏；隐藏后时间改为 `HH:mm`，按整分对齐刷新（`LIVE` 常亮、页眉 `SYNC 60s`），窗口收窄约 22pt 并保持居中。状态写入 `NSUserDefaults`（`CTShowsSeconds`），选择 `Show Seconds` 时清除该项。
-- 时间、AM/PM 与时区标签默认使用 Menlo 终端等宽字体；`Set Font Style` 可切换为 `Helvetica Neue`（24pt 粗体、接近 Fliqlo 屏保的方形数字）、`LED`（把 Menlo 字形栅格化成点矩阵后逐点绘制）或 `7-Segment`（自绘七段/十四段数码管：数字用七段，字母用十四段）。三种特殊字型都覆盖 AM/PM 与时区标签，不引入任何第三方字体文件；切换后窗口按新字型重新收窄/加宽并保持居中；状态写入 `NSUserDefaults`（`CTFontStyle`，0 默认 / 1 Helvetica Neue / 2 LED / 3 7-Segment），选择 `Default` 时清除该项。
+- 秒默认显示（`HH:mm:ss`），可独立隐藏；隐藏后时间改为 `HH:mm`，按整分对齐刷新（`LIVE` 常亮、页眉 `SYNC 60s`），窗口按行内容收窄（12 小时制约 52pt）并保持居中。状态写入 `NSUserDefaults`（`CTShowsSeconds`），选择 `Show Seconds` 时清除该项。
+- 时间、AM/PM 与时区标签默认使用 Menlo 终端等宽字体；`Set Font Style` 可切换为 `Helvetica Neue`（24pt 粗体、接近 Fliqlo 屏保的方形数字）、`LED`（把 Menlo 字形栅格化成点矩阵后逐点绘制）或 `7-Segment`（自绘七段/十四段数码管：数字用七段，字母用十四段，线段粗细为 0.105×字号）。三种特殊字型都覆盖 AM/PM 与时区标签，不引入任何第三方字体文件；切换后窗口按新字型重新收窄/加宽并保持居中；状态写入 `NSUserDefaults`（`CTFontStyle`，0 默认 / 1 Helvetica Neue / 2 LED / 3 7-Segment），选择 `Default` 时清除该项。
 - 时钟默认 24 小时制；切换到 12 小时制后时间改为 `hh:mm(:ss)`，小号 `AM` / `PM` 贴在时间的左上角（默认）或右上角。状态写入 `NSUserDefaults`（`CTUses12HourClock`），切回 `24-Hour` 时清除该项。
 - AM/PM 位置默认左上角；选择 `Top Right` 后写入 `NSUserDefaults`（`CTAmpmAtRight`），选择 `Top Left` 时清除该项。24 小时制下 AM/PM 不显示，该子菜单的两项置灰。
 - 背景闪烁默认开启，两种互斥模式：① 具体时刻——每小时 `15 / 25 / 30 / 45 / 55 / 60` 分（`60` 与 `00` 同义）触发；② 时间间隔——从右键设置那一刻起算，每 `5–120` 分钟（5 分钟递增，最小 5 分钟）触发一次，重启后按原起算时刻续算。触发时整窗背景闪 3 次，单帧 0.14s、总时长约 0.84s；窗口不可见时不计，也不影响秒/分的刷新节奏。
@@ -129,7 +129,7 @@ tools/
 - 复现闪烁帧可执行 `CurrentTime --render out.png --render-flash`（供自检/截图，正常启动时忽略该参数）。
 - 开机自启为右键菜单 `Launch at Login` 单项开关：勾选后经 `SMAppService` 注册为登录项，再次点击移除；若系统要求确认，会打开「系统设置 > 通用 > 登录项」。状态跟随系统（启用或被要求确认时显示勾选），macOS 13 以下不显示该项。
 - 文字、扫描线、角标按背景相对亮度自动调整明暗（时间/日期/标签对比度目标 ≥ 4.5:1），浅色底关闭辉光；标题栏外观同步在深色/浅色间切换。
-- 主窗口页眉左侧为 `:: TIMEZONE MATRIX`（右移 12pt 避开左上角标），右侧为 `● LIVE / SYNC 1s`（隐藏秒时为 `SYNC 60s`），不再显示 `CURRENT TIME`；隐藏日期列时左侧只保留 `::`，`TIMEZONE MATRIX` 文案隐藏，右侧状态不变。
+- 主窗口页眉左侧为 `:: TIMEZONE MATRIX`（右移 12pt 避开左上角标），右侧为 `● LIVE / SYNC 1s`（隐藏秒时为 `SYNC 60s`），不再显示 `CURRENT TIME`；隐藏日期列时左侧只保留 `::`。当完整页眉比时间行宽（例如隐藏秒时）时，左侧自动收为 `::`，窗口宽度改由时间行决定，右侧只保留 18pt 设计留白；重新显示秒后恢复完整页眉。
 - 主窗口始终置顶，并随配置的标签长度与时区数量自动调整宽高（默认 4 个时区约 355×169pt，左右各 18pt 对称留白；隐藏日期列约 258pt，日期与周几都隐藏约 224pt，三者全隐藏约 200pt）。
 - 紧凑排版：默认时间 22pt（Helvetica Neue 与 7-Segment 字型下为 24pt）、日期/周几 12.5pt、时区标签 14pt（7-Segment 下 15pt）、序号 9pt，行高 27pt；页边距 18/14pt，角标 12pt；窗口禁止手动缩放以保持排版。
 - 刷新跟随窗口可见性：窗口完全被遮挡、最小化或隐藏（`NSWindowOcclusionState` 不含 visible）时停掉定时器，不再重绘；重新可见或应用回到前台时立即重绘并按当前节奏（秒 / 分）续接。

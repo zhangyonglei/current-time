@@ -118,3 +118,9 @@
 - `Default` 沿用 Menlo 22pt；`Helvetica Neue` 用 `HelveticaNeue-Bold` 24pt（Fliqlo 风格方形数字，AM/PM 9.5pt）；`LED` 把 Menlo 字形栅格化成点阵后逐点绘制（AM/PM 10pt）；`7-Segment` 为自绘七段/十四段数码管（数字七段、字母十四段，时间 24pt、标签 15pt、AM/PM 10pt），三者都不引入任何字体文件。
 - 状态写 `NSUserDefaults`（`CTFontStyle`：0 默认 / 1 Helvetica Neue / 2 LED / 3 7-Segment），选 `Default` 时清除；切换后按新字型重新收窄/加宽并保持居中。24 小时+秒下 Default 与 LED 为 355pt，Helvetica Neue 约 347–349pt，7-Segment 356pt。
 - 验证：临时 ObjC 自检确认四个菜单项 tag/勾选与持久化正确、越界值回落默认；四种字型离屏渲染经 Vision OCR 均能识别时间；LED 单帧约 6.2 ms、Default/Helvetica 约 1.8 ms，1 Hz 刷新下开销可忽略。
+
+## 17. 变更记录（2026-12-06）
+
+- 隐藏秒后时间行变窄，完整页眉（`:: TIMEZONE MATRIX` + `● LIVE / SYNC 60s`）会比行内容宽；现在页眉完整文案放不下时左侧自动收为 `::`，窗口宽度改由时间行决定，右侧只保留 18pt 设计留白。12 小时制隐藏秒窗口 333 → 315pt，24 小时制隐藏秒约 310pt；重新显示秒后恢复完整页眉。
+- 高度仍由时区行数决定（行高 27pt + 页边距 / 页眉），不含多余纵向空白；宽度不再由 `TIMEZONE MATRIX` 文案撑开。
+- `7-Segment` 线段粗细由 0.085×字号改为 0.105×字号，AM/PM 与时区标签同步加粗，点阵/字宽与窗口尺寸不变。
