@@ -18,6 +18,7 @@ static NSString *const kCTWindowOpacityKey = @"CTWindowOpacity";
 static NSString *const kCTShowsDateColumnKey = @"CTShowsDateColumn";
 static NSString *const kCTShowsWeekdayKey = @"CTShowsWeekday";
 static NSString *const kCTShowsSecondsKey = @"CTShowsSeconds";
+static NSString *const kCTColonBlinkDisabledKey = @"CTColonBlinkDisabled";
 static NSString *const kCTFontStyleKey = @"CTFontStyle";
 static NSString *const kCTUses12HourClockKey = @"CTUses12HourClock";
 static NSString *const kCTAmpmAtRightKey = @"CTAmpmAtRight";
@@ -160,6 +161,9 @@ static BOOL CTLaunchAtLoginSetEnabled(BOOL enabled, NSError **error) {
 - (BOOL)savedShowsSeconds;
 - (void)applyShowsSeconds:(BOOL)showsSeconds persist:(BOOL)persist;
 - (void)setSecondsFromMenu:(NSMenuItem *)sender;
+- (BOOL)savedColonBlink;
+- (void)applyColonBlink:(BOOL)blink persist:(BOOL)persist;
+- (void)setColonBlinkFromMenu:(NSMenuItem *)sender;
 - (CTClockFontStyle)savedFontStyle;
 - (void)applyFontStyle:(CTClockFontStyle)fontStyle persist:(BOOL)persist;
 - (void)setFontStyleFromMenu:(NSMenuItem *)sender;
@@ -215,6 +219,7 @@ static BOOL CTLaunchAtLoginSetEnabled(BOOL enabled, NSError **error) {
     self.clockView.showsDateColumn = [self savedShowsDateColumn];
     self.clockView.showsWeekday = [self savedShowsWeekday];
     self.clockView.showsSeconds = [self savedShowsSeconds];
+    self.clockView.colonBlink = [self savedColonBlink];
     self.clockView.uses12HourClock = [self savedUses12HourClock];
     self.clockView.ampmAtRight = [self savedAmpmAtRight];
     self.clockView.fontStyle = [self savedFontStyle];
@@ -436,6 +441,23 @@ static BOOL CTLaunchAtLoginSetEnabled(BOOL enabled, NSError **error) {
     seconds.submenu = secondsMenu;
     [menu addItem:seconds];
 
+    NSMenuItem *colonBlink = [[NSMenuItem alloc] initWithTitle:@"Set Colon Blink"
+                                                       action:nil
+                                                keyEquivalent:@""];
+    NSMenu *colonBlinkMenu = [[NSMenu alloc] initWithTitle:@"Set Colon Blink"];
+    NSMenuItem *blinkOn = [colonBlinkMenu addItemWithTitle:@"Blink"
+                                                    action:@selector(setColonBlinkFromMenu:)
+                                             keyEquivalent:@""];
+    blinkOn.target = self;
+    blinkOn.tag = 1;
+    NSMenuItem *blinkOff = [colonBlinkMenu addItemWithTitle:@"Steady"
+                                                     action:@selector(setColonBlinkFromMenu:)
+                                              keyEquivalent:@""];
+    blinkOff.target = self;
+    blinkOff.tag = 0;
+    colonBlink.submenu = colonBlinkMenu;
+    [menu addItem:colonBlink];
+
     NSMenuItem *fontStyle = [[NSMenuItem alloc] initWithTitle:@"Set Font Style"
                                                        action:nil
                                                 keyEquivalent:@""];
@@ -590,6 +612,11 @@ static BOOL CTLaunchAtLoginSetEnabled(BOOL enabled, NSError **error) {
     } else if (item.action == @selector(setSecondsFromMenu:)) {
         BOOL visible = self.clockView.showsSeconds;
         item.state = (visible == (item.tag != 0)) ? NSControlStateValueOn : NSControlStateValueOff;
+    } else if (item.action == @selector(setColonBlinkFromMenu:)) {
+        BOOL blink = self.clockView.colonBlink;
+        item.state = (blink == (item.tag != 0)) ? NSControlStateValueOn : NSControlStateValueOff;
+        // 显示秒时冒号一直存在，闪烁开关无效。
+        item.enabled = !self.clockView.showsSeconds;
     } else if (item.action == @selector(setFontStyleFromMenu:)) {
         item.state = ((NSInteger)self.clockView.fontStyle == item.tag)
                          ? NSControlStateValueOn : NSControlStateValueOff;
@@ -799,6 +826,38 @@ static BOOL CTLaunchAtLoginSetEnabled(BOOL enabled, NSError **error) {
 
 - (void)setSecondsFromMenu:(NSMenuItem *)sender {
     [self applyShowsSeconds:(sender.tag != 0) persist:YES];
+}
+
+#pragma mark - 冒号闪烁
+
+- (BOOL)savedColonBlink {
+    id stored = [[NSUserDefaults standardUserDefaults] objectForKey:kCTColonBlinkDisabledKey];
+    return [stored isKindOfClass:[NSNumber class]] ? ![stored boolValue] : YES;
+}
+
+- (void)applyColonBlink:(BOOL)blink persist:(BOOL)persist {
+    self.clockView.colonBlink = blink;
+    [self.clockView setNeedsDisplay:YES];
+
+    // 关闭闪烁后不再需要每秒刷新，重新排定时器切回每分钟对齐。
+    [self.tickTimer invalidate];
+    self.tickTimer = nil;
+    if ((self.window.occlusionState & NSWindowOcclusionStateVisible) != 0) {
+        [self scheduleNextTick];
+    }
+
+    if (persist) {
+        NSUserDefaults *defaults = [NSUserDefaults standardUserDefaults];
+        if (blink) {
+            [defaults removeObjectForKey:kCTColonBlinkDisabledKey];
+        } else {
+            [defaults setBool:YES forKey:kCTColonBlinkDisabledKey];
+        }
+    }
+}
+
+- (void)setColonBlinkFromMenu:(NSMenuItem *)sender {
+    [self applyColonBlink:(sender.tag != 0) persist:YES];
 }
 
 #pragma mark - 文字字型
@@ -1324,8 +1383,9 @@ static BOOL CTLaunchAtLoginSetEnabled(BOOL enabled, NSError **error) {
 
 - (void)scheduleNextTick {
     NSTimeInterval now = [NSDate timeIntervalSinceReferenceDate];
-    // 显示秒时按秒对齐；隐藏秒时只有分钟会变，改为按分钟对齐以省电。
-    NSTimeInterval step = self.clockView.showsSeconds ? 1.0 : 60.0;
+    // 显示秒、或隐藏秒但冒号闪烁时都需要每秒刷新；两者都没有时回到每分钟对齐以省电。
+    BOOL needsSecondTick = self.clockView.showsSeconds || self.clockView.colonBlink;
+    NSTimeInterval step = needsSecondTick ? 1.0 : 60.0;
     NSTimeInterval fireAt = floor(now / step) * step + step + 0.02;
     NSTimer *timer = [[NSTimer alloc] initWithFireDate:[NSDate dateWithTimeIntervalSinceReferenceDate:fireAt]
                                               interval:0
@@ -1346,7 +1406,7 @@ static BOOL CTLaunchAtLoginSetEnabled(BOOL enabled, NSError **error) {
     }
     [self reloadZonesForce:NO];
     [self maybeStartFlashForDate:[NSDate date]];
-    [self.clockView setNeedsDisplay:YES];
+    [self.clockView refreshForSecondTick];
     [self scheduleNextTick];
 }
 
@@ -1371,6 +1431,7 @@ static BOOL CTLaunchAtLoginSetEnabled(BOOL enabled, NSError **error) {
     self.clockView.showsDateColumn = [self savedShowsDateColumn];
     self.clockView.showsWeekday = [self savedShowsWeekday];
     self.clockView.showsSeconds = [self savedShowsSeconds];
+    self.clockView.colonBlink = [self savedColonBlink];
     self.clockView.uses12HourClock = [self savedUses12HourClock];
     self.clockView.ampmAtRight = [self savedAmpmAtRight];
     self.clockView.fontStyle = [self savedFontStyle];

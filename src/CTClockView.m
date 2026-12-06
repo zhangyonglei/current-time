@@ -190,46 +190,14 @@ static unsigned char *CTCreateLEDMask(NSAttributedString *text,
     return mask;
 }
 
-static void CTDrawLEDTextAtY(NSAttributedString *text,
-                             NSColor *color,
-                             CGFloat x,
-                             CGFloat originY) {
-    if (text.length == 0) {
-        return;
-    }
-    NSFont *font = [text attribute:NSFontAttributeName atIndex:0 effectiveRange:NULL];
-    if (font == nil) {
-        return;
-    }
+@interface CTLEDMask : NSObject
+@property (nonatomic, strong) NSData *data;
+@property (nonatomic) NSInteger columns;
+@property (nonatomic) NSInteger rows;
+@end
 
-    CGFloat cell = MAX(1.4, font.pointSize / 11.0);
-    NSInteger columns = 0;
-    NSInteger rows = 0;
-    unsigned char *mask = CTCreateLEDMask(text, cell, &columns, &rows);
-    if (mask == NULL) {
-        return;
-    }
-
-    CGFloat diameter = cell * 0.82;
-    CGFloat inset = (cell - diameter) / 2.0;
-    CGContextRef cg = NSGraphicsContext.currentContext.CGContext;
-    CGContextSaveGState(cg);
-    CGContextSetFillColorWithColor(cg, color.CGColor);
-    for (NSInteger row = 0; row < rows; row++) {
-        for (NSInteger column = 0; column < columns; column++) {
-            if (mask[row * columns + column] == 0) {
-                continue;
-            }
-            CGRect dot = CGRectMake(x + column * cell + inset,
-                                    originY + row * cell + inset,
-                                    diameter,
-                                    diameter);
-            CGContextFillEllipseInRect(cg, dot);
-        }
-    }
-    CGContextRestoreGState(cg);
-    free(mask);
-}
+@implementation CTLEDMask
+@end
 
 /// 十四段数码管：上下横、左右竖、中间横、左右斜与中央竖。
 enum {
@@ -397,20 +365,25 @@ static void CTDrawSegmentTextAtY(NSString *text,
     CGFloat dotSize = thickness * 1.2;
     CGMutablePathRef segments = CGPathCreateMutable();
     CGMutablePathRef dots = CGPathCreateMutable();
+    CGContextRef cg = NSGraphicsContext.currentContext.CGContext;
+    CGRect clip = CGContextGetClipBoundingBox(cg);
 
     CGFloat cursor = x;
     for (NSUInteger i = 0; i < text.length; i++) {
         unichar ch = [text characterAtIndex:i];
         CGFloat advance = CTSegmentBaseAdvance(ch, size);
         CGFloat glyphX = cursor + (advance - glyphWidth) / 2.0;
-        CTAddSegmentGlyph(segments, dots, ch, glyphX, originY, glyphWidth, glyphHeight, dotSize);
+        CGRect glyphBounds = CGRectMake(glyphX - thickness, originY - thickness,
+                                        glyphWidth + thickness * 2.0, glyphHeight + thickness * 2.0);
+        if (CGRectIntersectsRect(glyphBounds, clip)) {
+            CTAddSegmentGlyph(segments, dots, ch, glyphX, originY, glyphWidth, glyphHeight, dotSize);
+        }
         cursor += advance;
         if (i + 1 < text.length) {
             cursor += kern;
         }
     }
 
-    CGContextRef cg = NSGraphicsContext.currentContext.CGContext;
     CGContextSaveGState(cg);
     CGContextSetStrokeColorWithColor(cg, color.CGColor);
     CGContextSetFillColorWithColor(cg, color.CGColor);
@@ -440,6 +413,10 @@ static NSDateFormatter *CTFormatter(NSString *format) {
     NSDateFormatter *_timeFormatter;
     NSDateFormatter *_weekdayFormatter;
     NSDateFormatter *_ampmFormatter;
+    NSMutableDictionary<NSString *, CTLEDMask *> *_ledMaskCache;
+    // 隐藏秒时冒号按秒闪烁：记下冒号包围盒与已绘制的分钟，把每秒刷新的重绘范围压到最小。
+    NSRect _colonBlinkRect;
+    NSInteger _blinkMinute;
 }
 
 - (instancetype)initWithFrame:(NSRect)frameRect {
@@ -449,15 +426,26 @@ static NSDateFormatter *CTFormatter(NSString *format) {
         _timeFormatter = CTFormatter(@"HH:mm:ss");
         _weekdayFormatter = CTFormatter(@"EEE");
         _ampmFormatter = CTFormatter(@"a");
+        // 格式化器固定在 UTC，各时区按偏移量平移 NSDate 后再格式化；避免每帧重设时区触发 ICU 重建。
+        NSTimeZone *utc = [NSTimeZone timeZoneForSecondsFromGMT:0];
+        _dateFormatter.timeZone = utc;
+        _timeFormatter.timeZone = utc;
+        _weekdayFormatter.timeZone = utc;
+        _ampmFormatter.timeZone = utc;
         _backgroundColor = [NSColor blackColor];
         _fontStyle = CTClockFontStyleTerminal;
         _showsDateColumn = YES;
         _showsWeekday = YES;
         _showsSeconds = YES;
+        _colonBlink = YES;
         _uses12HourClock = NO;
         _ampmAtRight = NO;
         _flashing = NO;
         _flashColor = nil;
+        _colonBlinkRect = NSZeroRect;
+        _blinkMinute = -1;
+        // 秒针冒号只刷一小块：允许图层按脏矩形增量重绘，而不是整窗重画。
+        self.layerContentsRedrawPolicy = NSViewLayerContentsRedrawOnSetNeedsDisplay;
     }
     return self;
 }
@@ -547,10 +535,171 @@ static NSDateFormatter *CTFormatter(NSString *format) {
                                                color:color
                                               shadow:shadow];
     if (self.fontStyle == CTClockFontStyleLED) {
-        CTDrawLEDTextAtY(attributed, color, x, bottomY);
+        [self drawLEDText:attributed color:color x:x originY:bottomY
+              skipsXRange:NO skipMinX:0.0 skipMaxX:0.0];
     } else {
         [attributed drawAtPoint:NSMakePoint(x, bottomY)];
     }
+}
+
+- (CTLEDMask *)ledMaskForText:(NSAttributedString *)text cell:(CGFloat)cell cache:(BOOL)cache {
+    NSFont *font = [text attribute:NSFontAttributeName atIndex:0 effectiveRange:NULL];
+    NSString *key = nil;
+    if (cache && font != nil) {
+        key = [NSString stringWithFormat:@"%@|%@|%.2f", text.string, font.fontName, font.pointSize];
+        CTLEDMask *cached = _ledMaskCache[key];
+        if (cached != nil) {
+            return cached;
+        }
+    }
+
+    NSInteger columns = 0;
+    NSInteger rows = 0;
+    unsigned char *bytes = CTCreateLEDMask(text, cell, &columns, &rows);
+    if (bytes == NULL) {
+        return nil;
+    }
+    CTLEDMask *mask = [[CTLEDMask alloc] init];
+    mask.data = [NSData dataWithBytesNoCopy:bytes
+                                     length:(NSUInteger)(columns * rows)
+                               freeWhenDone:YES];
+    mask.columns = columns;
+    mask.rows = rows;
+
+    if (key != nil) {
+        if (_ledMaskCache == nil) {
+            _ledMaskCache = [NSMutableDictionary dictionary];
+        } else if (_ledMaskCache.count >= 64) {
+            // 时间字符串每分钟换一批，缓存满了直接重建，避免无限增长。
+            [_ledMaskCache removeAllObjects];
+        }
+        _ledMaskCache[key] = mask;
+    }
+    return mask;
+}
+
+- (void)drawLEDText:(NSAttributedString *)text
+              color:(NSColor *)color
+                  x:(CGFloat)x
+            originY:(CGFloat)originY
+        skipsXRange:(BOOL)skipsXRange
+          skipMinX:(CGFloat)skipMinX
+          skipMaxX:(CGFloat)skipMaxX {
+    if (text.length == 0) {
+        return;
+    }
+    NSFont *font = [text attribute:NSFontAttributeName atIndex:0 effectiveRange:NULL];
+    if (font == nil) {
+        return;
+    }
+
+    CGFloat cell = MAX(1.4, font.pointSize / 11.0);
+    // 隐藏秒时时间字符串一分钟内不变，缓存点阵掩码可省掉每秒的栅格化。
+    CTLEDMask *mask = [self ledMaskForText:text cell:cell cache:!self.showsSeconds];
+    if (mask == nil) {
+        return;
+    }
+    const unsigned char *bits = mask.data.bytes;
+
+    CGFloat diameter = cell * 0.82;
+    CGFloat inset = (cell - diameter) / 2.0;
+    CGContextRef cg = NSGraphicsContext.currentContext.CGContext;
+    CGRect clip = CGContextGetClipBoundingBox(cg);
+    CGContextSaveGState(cg);
+    CGContextSetFillColorWithColor(cg, color.CGColor);
+    for (NSInteger row = 0; row < mask.rows; row++) {
+        for (NSInteger column = 0; column < mask.columns; column++) {
+            if (bits[row * mask.columns + column] == 0) {
+                continue;
+            }
+            CGRect dot = CGRectMake(x + column * cell + inset,
+                                    originY + row * cell + inset,
+                                    diameter,
+                                    diameter);
+            if (!CGRectIntersectsRect(dot, clip)) {
+                continue;
+            }
+            if (skipsXRange) {
+                CGFloat centerX = CGRectGetMidX(dot);
+                if (centerX >= skipMinX && centerX < skipMaxX) {
+                    continue;
+                }
+            }
+            CGContextFillEllipseInRect(cg, dot);
+        }
+    }
+    CGContextRestoreGState(cg);
+}
+
+/// 绘制整行时间。hideColon 为 YES 时只把时与分之间的冒号遮掉（其余像素保持整串排版），
+/// 让冒号按秒闪烁而不产生任何字距 / 点阵相位漂移。
+- (void)drawTimeText:(NSString *)text
+               color:(NSColor *)color
+              shadow:(NSShadow *)shadow
+                   x:(CGFloat)x
+             bottomY:(CGFloat)bottomY
+           hideColon:(BOOL)hideColon
+        blinkRectOut:(NSRect *)blinkRectOut {
+    CGFloat colonX = 0.0;
+    CGFloat colonWidth = 0.0;
+    CGFloat timeHeight = 0.0;
+    if (hideColon || blinkRectOut != NULL) {
+        NSRange colonRange = [text rangeOfString:@":"];
+        CTTextMetrics timeMetrics = [self metricsForText:text role:CTTextRoleTime kern:1.0];
+        timeHeight = timeMetrics.height;
+        colonWidth = [self metricsForText:@":" role:CTTextRoleTime kern:1.0].width;
+        colonX = x + [self metricsForText:[text substringToIndex:colonRange.location]
+                                     role:CTTextRoleTime
+                                     kern:1.0].width;
+        if (self.fontStyle == CTClockFontStyleSevenSegment) {
+            // 数码管按字符逐个推进，度量里不含末字符之后的字距，这里补上。
+            colonX += 1.0;
+        }
+        if (blinkRectOut != NULL) {
+            *blinkRectOut = NSMakeRect(colonX, bottomY, colonWidth, timeHeight);
+        }
+    }
+
+    if (!hideColon) {
+        [self drawDisplayText:text
+                         role:CTTextRoleTime
+                         kern:1.0
+                        color:color
+                       shadow:shadow
+                            x:x
+                      bottomY:bottomY];
+        return;
+    }
+
+    if (self.fontStyle == CTClockFontStyleLED) {
+        NSAttributedString *attributed = [self styledText:text
+                                                    role:CTTextRoleTime
+                                                    kern:1.0
+                                                   color:color
+                                                  shadow:shadow];
+        [self drawLEDText:attributed color:color x:x originY:bottomY
+              skipsXRange:YES skipMinX:colonX skipMaxX:colonX + colonWidth];
+        return;
+    }
+
+    // 文字与数码管都按整串绘制，只把冒号所在的竖直窄条从裁剪区里挖掉。
+    CGContextRef cg = NSGraphicsContext.currentContext.CGContext;
+    CGContextSaveGState(cg);
+    CGMutablePathRef path = CGPathCreateMutable();
+    CGPathAddRect(path, NULL, self.bounds);
+    CGPathAddRect(path, NULL, CGRectMake(colonX - 0.5, bottomY - 1.0,
+                                         colonWidth + 1.0, timeHeight + 2.0));
+    CGContextAddPath(cg, path);
+    CGContextEOClip(cg);
+    CGPathRelease(path);
+    [self drawDisplayText:text
+                     role:CTTextRoleTime
+                     kern:1.0
+                    color:color
+                   shadow:shadow
+                        x:x
+                  bottomY:bottomY];
+    CGContextRestoreGState(cg);
 }
 
 - (void)setShowsDateColumn:(BOOL)showsDateColumn {
@@ -575,6 +724,14 @@ static NSDateFormatter *CTFormatter(NSString *format) {
     }
     _showsSeconds = showsSeconds;
     _timeFormatter.dateFormat = [self timeFormatString];
+    [self setNeedsDisplay:YES];
+}
+
+- (void)setColonBlink:(BOOL)colonBlink {
+    if (_colonBlink == colonBlink) {
+        return;
+    }
+    _colonBlink = colonBlink;
     [self setNeedsDisplay:YES];
 }
 
@@ -645,7 +802,9 @@ static NSDateFormatter *CTFormatter(NSString *format) {
     // 右上状态行
     CGFloat headerCenterY = NSMaxY(content) - 7.0;
     // 隐藏秒时按分钟刷新，LIVE 圆点常亮；显示秒时按秒闪烁。
-    BOOL blinkOn = !self.showsSeconds || ((NSInteger)now.timeIntervalSince1970 % 2) == 0;
+    BOOL secondIsEven = ((NSInteger)now.timeIntervalSince1970 % 2) == 0;
+    BOOL blinkOn = !self.showsSeconds || secondIsEven;
+    BOOL colonBlinkActive = !self.showsSeconds && self.colonBlink;
 
     NSString *syncText = self.showsSeconds ? @"SYNC 1s" : @"SYNC 60s";
     NSAttributedString *sync = CTText(syncText, @"Menlo-Regular", 10.0, dimColor, 1.4, nil);
@@ -687,13 +846,10 @@ static NSDateFormatter *CTFormatter(NSString *format) {
         glow.shadowOffset = NSMakeSize(0.0, 0.0);
     }
 
+    NSRect colonBlinkRect = NSZeroRect;
     for (NSUInteger i = 0; i < zones.count; i++) {
         CTZone *zone = zones[i];
-        NSTimeZone *timeZone = zone.timeZone;
-        _dateFormatter.timeZone = timeZone;
-        _timeFormatter.timeZone = timeZone;
-        _weekdayFormatter.timeZone = timeZone;
-        _ampmFormatter.timeZone = timeZone;
+        NSDate *zoneNow = [now dateByAddingTimeInterval:[zone.timeZone secondsFromGMTForDate:now]];
 
         CGFloat centerY = rowsTop - rowHeight * ((CGFloat)i + 0.5);
 
@@ -704,12 +860,12 @@ static NSDateFormatter *CTFormatter(NSString *format) {
         CGFloat dateX = NSMinX(content) + kCTDateOffset;
         CGFloat timeX = dateX;
         if (self.showsDateColumn) {
-            NSAttributedString *date = CTText([_dateFormatter stringFromDate:now],
+            NSAttributedString *date = CTText([_dateFormatter stringFromDate:zoneNow],
                                              @"Menlo-Regular", kCTDateFontSize, dateColor, 0.6, nil);
             CTDrawCenteredAtY(date, dateX, centerY);
             timeX = dateX + date.size.width + kCTDateGap;
         }
-        NSString *timeText = [_timeFormatter stringFromDate:now];
+        NSString *timeText = [_timeFormatter stringFromDate:zoneNow];
         CTTextMetrics timeMetrics = [self metricsForText:timeText role:CTTextRoleTime kern:1.0];
         CGFloat ampmColumn = 0.0;
         CTTextMetrics ampmMetrics = { 0.0, 0.0 };
@@ -720,17 +876,23 @@ static NSDateFormatter *CTFormatter(NSString *format) {
                 timeX += ampmColumn;
             }
         }
-        [self drawDisplayText:timeText
-                         role:CTTextRoleTime
-                         kern:1.0
-                        color:timeColor
-                       shadow:glow
-                            x:timeX
-                      bottomY:centerY - timeMetrics.height / 2.0];
+        CGFloat timeBottomY = centerY - timeMetrics.height / 2.0;
+        NSRect colonRect = NSZeroRect;
+        [self drawTimeText:timeText
+                     color:timeColor
+                    shadow:glow
+                         x:timeX
+                   bottomY:timeBottomY
+                 hideColon:(colonBlinkActive && !secondIsEven)
+              blinkRectOut:(colonBlinkActive ? &colonRect : NULL)];
+        if (!NSIsEmptyRect(colonRect)) {
+            colonBlinkRect = NSIsEmptyRect(colonBlinkRect) ? colonRect
+                                                           : NSUnionRect(colonBlinkRect, colonRect);
+        }
         CGFloat cursorX = timeX + timeMetrics.width;
 
         if (self.uses12HourClock) {
-            NSString *ampmText = [_ampmFormatter stringFromDate:now];
+            NSString *ampmText = [_ampmFormatter stringFromDate:zoneNow];
             ampmMetrics = [self metricsForText:ampmText role:CTTextRoleAmpm kern:0.6];
             CGFloat ampmX = self.ampmAtRight ? cursorX + kCTAmpmGap : timeX - ampmColumn;
             // 贴在时间文字框的左上 / 右上角，像上标一样浮在大字号上方。
@@ -748,7 +910,7 @@ static NSDateFormatter *CTFormatter(NSString *format) {
         }
 
         if (self.showsWeekday) {
-            NSAttributedString *weekday = CTText([_weekdayFormatter stringFromDate:now],
+            NSAttributedString *weekday = CTText([_weekdayFormatter stringFromDate:zoneNow],
                                                 @"Menlo-Regular", kCTDateFontSize, dateColor, 0.6, nil);
             cursorX += kCTWeekdayGap;
             CTDrawCenteredAtY(weekday, cursorX, centerY);
@@ -774,6 +936,9 @@ static NSDateFormatter *CTFormatter(NSString *format) {
                           rowsTop - (rowsTop - rowsBottom) / 2.0);
     }
 
+    _colonBlinkRect = colonBlinkActive ? colonBlinkRect : NSZeroRect;
+    _blinkMinute = (NSInteger)floor(now.timeIntervalSince1970 / 60.0);
+
     // 四角取景框
     [self drawCornerBracketsInRect:content color:[lineBase colorWithAlphaComponent:0.5]];
 }
@@ -785,6 +950,20 @@ static NSDateFormatter *CTFormatter(NSString *format) {
 
 + (NSColor *)defaultFlashColor {
     return CTDefaultFlashBackgroundColor();
+}
+
+- (void)refreshForSecondTick {
+    if (self.showsSeconds || !self.colonBlink) {
+        [self setNeedsDisplay:YES];
+        return;
+    }
+    NSInteger minute = (NSInteger)floor([NSDate date].timeIntervalSince1970 / 60.0);
+    if (minute != _blinkMinute || NSIsEmptyRect(_colonBlinkRect)) {
+        [self setNeedsDisplay:YES];
+        return;
+    }
+    // 冒号之外的画面没变，只把冒号区域标脏，避免整窗重绘。
+    [self setNeedsDisplayInRect:NSInsetRect(_colonBlinkRect, -8.0, -8.0)];
 }
 
 - (NSSize)preferredContentSize {
@@ -802,7 +981,6 @@ static NSDateFormatter *CTFormatter(NSString *format) {
     CGFloat fullHeaderWidth = 12.0 + fullMatrix.size.width + 20.0 + statusWidth;
     CGFloat compactHeaderWidth = 12.0 + compactMatrix.size.width + 20.0 + statusWidth;
 
-    _dateFormatter.timeZone = [NSTimeZone localTimeZone];
     CGFloat dateWidth = 0.0;
     if (self.showsDateColumn) {
         dateWidth = CTText([_dateFormatter stringFromDate:now],

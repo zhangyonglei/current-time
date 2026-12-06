@@ -31,6 +31,9 @@ typedef NS_ENUM(NSInteger, CTClockFontStyle) {
 /// 时间是否显示秒（HH:mm:ss / HH:mm），默认 YES；赋值后立即重绘，尺寸由 preferredContentSize 反映。
 @property (nonatomic) BOOL showsSeconds;
 
+/// 隐藏秒时是否让时与分之间的冒号按秒闪烁，默认 YES；关闭后冒号常亮，刷新回到每分钟一次。
+@property (nonatomic) BOOL colonBlink;
+
 /// 是否使用 12 小时制（hh:mm:ss + AM/PM），默认 NO（24 小时制）；赋值后立即重绘。
 @property (nonatomic) BOOL uses12HourClock;
 
@@ -51,6 +54,9 @@ typedef NS_ENUM(NSInteger, CTClockFontStyle) {
 
 /// 依据当前时区标签与字体计算出的紧凑窗口内容尺寸。
 - (NSSize)preferredContentSize;
+
+/// 每秒调用：显示秒时整体重绘；隐藏秒时只重绘冒号区域使其按秒闪烁（跨分钟时整体重绘）。
+- (void)refreshForSecondTick;
 
 @end
 

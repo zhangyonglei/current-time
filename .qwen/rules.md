@@ -5,21 +5,21 @@
 ## 1. 技术约束
 
 - 纯原生程序：Objective-C + AppKit / CoreGraphics，单可执行文件；不使用任何第三方框架、库或运行时（登录项使用系统 `ServiceManagement`）。
-- 严格控制 CPU、内存与发布体积：定时器显示秒时按整秒对齐、隐藏秒时按整分对齐；无后台线程、无网络、无字体资源。
-- 发布包约 252 KB（二进制约 121 KB + 图标约 112 KB，`-Oz` 编译；图标经 pngcrush 无损重压），RSS 约 27–30 MB / footprint 约 27–30 MB；显示秒时空闲 CPU 约 0.3%–0.4%，隐藏秒时按分钟刷新约 0.0%，窗口不可见时 0.0%；启动到窗口上屏约 220 ms。
+- 严格控制 CPU、内存与发布体积：定时器在显示秒 / 冒号闪烁时按整秒对齐，隐藏秒且冒号常亮时按整分对齐；冒号闪烁时只局部重绘冒号区域；无后台线程、无网络、无字体资源。
+- 发布包约 252 KB（二进制约 122 KB + 图标约 112 KB，`-Oz -flto` 编译；图标经 pngcrush 无损重压），physical footprint 约 30.5 MB（每秒刷新）/ 21.8 MB（冒号常亮），窗口不可见时 CPU 0.0%；显示秒或冒号闪烁空闲 CPU 约 0.5%–0.6%，冒号常亮平均 ≈0.0%；启动到窗口上屏约 220 ms。
 - 使用 Xcode 命令行工具构建，打包为 `build/CurrentTime.app`，ad-hoc 签名，可安装到 `/Applications`。
 
 ## 2. 主窗口
 
 - 标题 `Current Time`；窗口背景默认纯黑 `#000000`，可经右键菜单改色；不可手动缩放；始终置顶（`NSFloatingWindowLevel`，layer 3）；应用失活时仍保持可见。
-- 刷新跟随窗口可见性：`NSWindowOcclusionState` 不含 visible（完全被遮挡 / 最小化 / 隐藏）时停掉定时器，`handleTick` 也不再自续；重新可见或回到前台时立即重绘并按当前节奏（秒 / 分）续接。
-- 右键菜单：窗口任意位置（含标题栏）右键弹出 `About Current Time`、`Set Window Background`、`Set Window Opacity`、`Set Date Column`、`Set Weekday Column`、`Set Seconds` 与 `Launch at Login`；背景子菜单含 `Default Black` 与 `Choose Color…`（系统 `NSColorPanel`），透明度子菜单含 100%、90% … 30% 预设档位，日期列子菜单含 `Show Date` / `Hide Date`，周几列子菜单含 `Show Weekday` / `Hide Weekday`，秒子菜单含 `Show Seconds` / `Hide Seconds`，当前选项均带勾选标记。
+- 刷新跟随窗口可见性：`NSWindowOcclusionState` 不含 visible（完全被遮挡 / 最小化 / 隐藏）时停掉定时器，`handleTick` 也不再自续；重新可见或回到前台时立即重绘并按当前节奏续接（显示秒 / 冒号闪烁 1 秒，冒号常亮 1 分钟）。
+- 右键菜单：窗口任意位置（含标题栏）右键弹出 `About Current Time`、`Set Window Background`、`Set Window Opacity`、`Set Date Column`、`Set Weekday Column`、`Set Seconds`、`Set Colon Blink` 与 `Launch at Login`；背景子菜单含 `Default Black` 与 `Choose Color…`（系统 `NSColorPanel`），透明度子菜单含 100%、90% … 30% 预设档位，日期列子菜单含 `Show Date` / `Hide Date`，周几列子菜单含 `Show Weekday` / `Hide Weekday`，秒子菜单含 `Show Seconds` / `Hide Seconds`，冒号子菜单含 `Blink` / `Steady`，当前选项均带勾选标记。
 - `Launch at Login` 为单项开关：勾选经 `SMAppService.mainAppService` 注册登录项，再次点击移除；`Enabled` 或 `RequiresApproval` 均显示勾选，注册后若需用户确认则打开「系统设置 > 通用 > 登录项」；注册/移除失败弹 `NSAlert`，不做静默处理。macOS 13 以下不添加该项。
 - 背景色写入 `NSUserDefaults`（`CTWindowBackgroundColor`，sRGB 四分量），启动时恢复；`Default Black` 清除该项。
 - 窗口透明度经 `NSWindow.alphaValue` 应用，范围 0.3–1.0；值写入 `NSUserDefaults`（`CTWindowOpacity`），启动时恢复，选 100% 时清除该项。
 - 日期列默认显示，可经右键菜单隐藏；隐藏时时间列接管日期列位置、页眉只保留 `::`（`TIMEZONE MATRIX` 文案隐藏）、窗口宽度按内容收窄（默认三者全开 355 → 隐藏日期 258pt → 再隐藏周几 224pt → 再隐藏秒约 200pt）并保持中心。状态写入 `NSUserDefaults`（`CTShowsDateColumn`），选 `Show Date` 时清除该项。
 - 周几列默认显示，位于时间之后、时区标签之前（`Mon` / `Tue` / …，按该行时区的当地星期，`EEE` + `en_US_POSIX`）；与日期列互不联动，可独立经右键菜单隐藏。隐藏时窗口按内容收窄约 33pt 并保持中心。状态写入 `NSUserDefaults`（`CTShowsWeekday`），选 `Show Weekday` 时清除该项。
-- 秒默认显示（`HH:mm:ss`）；可经右键菜单隐藏，隐藏后改为 `HH:mm`、定时器按整分对齐刷新（`LIVE` 圆点常亮、页眉 `SYNC 60s`）并收窄窗口。状态写入 `NSUserDefaults`（`CTShowsSeconds`），选 `Show Seconds` 时清除该项。
+- 秒默认显示（`HH:mm:ss`）；可经右键菜单隐藏，隐藏后改为 `HH:mm`、数字按整分刷新、时与分之间的冒号默认按整秒闪烁（`Set Colon Blink` 可改 `Steady`，显示秒时置灰；`CTColonBlinkDisabled`）（`LIVE` 圆点常亮、页眉 `SYNC 60s`）并收窄窗口。状态写入 `NSUserDefaults`（`CTShowsSeconds`），选 `Show Seconds` 时清除该项。
 - 对比度自适应：按背景相对亮度（WCAG 分界 0.179）决定加深或提亮；时间/日期/标签目标 ≥ 4.5:1，序号/页眉等次要文字 ≥ 3.5:1；浅色底停用文字辉光、扫描线转深色；窗口 `appearance` 同步 `Aqua` / `DarkAqua`。
 - 页眉：左侧 `:: TIMEZONE MATRIX`（整体右移 12pt，避免与左上角取景框相贴），右侧 `● LIVE / SYNC 1s`（隐藏秒时为 `SYNC 60s`）；不再显示 `CURRENT TIME`；隐藏日期列时左侧只保留 `::`，`TIMEZONE MATRIX` 文案隐藏。
 - 每行内容：序号、日期、时间、周几、时区标签。不显示 `UTC±hh:mm` 偏移；不显示作者、Copyright、编译时间、版本号等底部信息。
@@ -129,3 +129,17 @@
 
 - LED / 7-Segment 字型下 AM/PM 用点阵或数码管字母不易区分，现 AM/PM 固定使用 `Default` 的 Menlo-Bold 8.5pt 正常文字渲染；时间与时区标签仍跟随 `Set Font Style`。
 - AM/PM 的列宽与上标位置改按 Menlo 度量，窗口宽度按内容重新计算；24 小时制下仍不显示 AM/PM。
+
+## 19. 变更记录（2026-12-06）
+
+- 隐藏秒时，时与分之间的冒号改为按整秒闪烁（偶数秒显示、奇数秒隐藏），数字仍按分钟更新；`scheduleNextTick` 统一按 1 秒对齐，`refreshForSecondTick` 只在冒号矩形内标脏重绘，跨分钟才整窗重绘。
+- 冒号熄灭不重排文字：整行时间仍按完整字符串排版绘制，文字/数码管用 even-odd 裁剪挖掉冒号窄条，LED 点阵跳过冒号范围内的点；四种字型其余像素与改动前逐像素一致（离屏渲染 diff 为 0），熄灭帧只差冒号所在竖直窄带。
+- 代价：隐藏秒也从每分钟刷新变为每秒局部重绘，空闲 CPU 约 0.7%，与显示秒时同一量级；不再保留「隐藏秒 ≈0.0%」的旧特性。
+
+## 20. 变更记录（2026-12-06）
+
+- 新增右键菜单 `Set Colon Blink`（`Blink` / `Steady`，默认 `Blink`，显示秒时置灰）：选 `Steady` 后冒号常亮、`scheduleNextTick` 回到 60 s 步长，空闲 CPU ≈0.0%；状态写 `NSUserDefaults`（`CTColonBlinkDisabled`，选 `Blink` 时清除）。
+- CPU 优化：四个 `NSDateFormatter` 固定为 UTC，各行按 `secondsFromGMTForDate:` 平移 `NSDate` 后再格式化，不再每帧重设时区触发 ICU 重建（1200 组时区 / DST 样本输出完全一致）；LED 点阵掩码按字符串缓存（隐藏秒时一分钟内复用，缓存上限 64 条），LED / 数码管绘制跳过裁剪区外字形或点。
+- 离屏单帧耗时：Default 2.03 → 1.25 ms、Helvetica Neue 1.84 → 1.05 ms、LED 4.95 → 1.59 ms、7-Segment 1.75 → 1.02 ms；实际空闲 CPU 闪烁 0.93% → 0.57%，常亮 0.03%；footprint 30.5 MB（闪烁）/ 21.8 MB（常亮）。
+- 体积：编译加入 `-flto`，可执行文件 126592 → 125136 字节（122 KB），发布包仍 252 KB；其与 `-fvisibility=hidden`、`-Os`、仅导出 `_main` 等组合均只能再省约 0.1–0.2 KB，可执行文件已接近段页对齐下限。
+- 渲染回归：LTO 构建与旧版在冒号常亮状态逐像素一致（660×392），四种字型隐藏秒 / 显示秒离屏对照全部 `bbox=None`。
