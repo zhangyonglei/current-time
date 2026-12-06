@@ -18,11 +18,8 @@ static const CGFloat kCTLabelFontSize = 14.0;
 static const CGFloat kCTAmpmFontSize = 8.5;
 static const CGFloat kCTAmpmGap = 3.5;
 static const CGFloat kCTFlipTimeFontSize = 24.0;
-static const CGFloat kCTFlipAmpmFontSize = 9.5;
-static const CGFloat kCTLEDAmpmFontSize = 10.0;
 static const CGFloat kCTSegmentTimeSize = 24.0;
 static const CGFloat kCTSegmentLabelSize = 15.0;
-static const CGFloat kCTSegmentAmpmSize = 10.0;
 
 /// 时间 / AM/PM / 时区标签三处需要随 Set Font Style 切换的字型角色。
 typedef NS_ENUM(NSInteger, CTTextRole) {
@@ -489,13 +486,7 @@ static NSDateFormatter *CTFormatter(NSString *format) {
             return self.fontStyle == CTClockFontStyleHelveticaNeue ? kCTFlipTimeFontSize
                                                                    : kCTTimeFontSize;
         case CTTextRoleAmpm:
-            if (self.fontStyle == CTClockFontStyleSevenSegment) {
-                return kCTSegmentAmpmSize;
-            }
-            if (self.fontStyle == CTClockFontStyleHelveticaNeue) {
-                return kCTFlipAmpmFontSize;
-            }
-            return self.fontStyle == CTClockFontStyleLED ? kCTLEDAmpmFontSize : kCTAmpmFontSize;
+            return kCTAmpmFontSize;
         case CTTextRoleLabel:
             return self.fontStyle == CTClockFontStyleSevenSegment ? kCTSegmentLabelSize
                                                                    : kCTLabelFontSize;
@@ -512,7 +503,16 @@ static NSDateFormatter *CTFormatter(NSString *format) {
                   color, kern, shadow);
 }
 
+/// AM/PM 固定用 Default 的 Menlo-Bold，避免 LED / 数码管字型下难以辨认。
+- (NSAttributedString *)ampmText:(NSString *)text color:(NSColor *)color {
+    return CTText(text, @"Menlo-Bold", kCTAmpmFontSize, color, 0.6, nil);
+}
+
 - (CTTextMetrics)metricsForText:(NSString *)text role:(CTTextRole)role kern:(CGFloat)kern {
+    if (role == CTTextRoleAmpm) {
+        NSAttributedString *attributed = [self ampmText:text color:[NSColor blackColor]];
+        return (CTTextMetrics){ attributed.size.width, attributed.size.height };
+    }
     if (self.fontStyle == CTClockFontStyleSevenSegment) {
         CGFloat size = [self fontSizeForRole:role];
         return (CTTextMetrics){ CTSegmentTextWidth(text, size, kern), CTSegmentGlyphHeight(size) };
@@ -532,6 +532,10 @@ static NSDateFormatter *CTFormatter(NSString *format) {
                  shadow:(NSShadow *)shadow
                       x:(CGFloat)x
                 bottomY:(CGFloat)bottomY {
+    if (role == CTTextRoleAmpm) {
+        [[self ampmText:text color:color] drawAtPoint:NSMakePoint(x, bottomY)];
+        return;
+    }
     if (self.fontStyle == CTClockFontStyleSevenSegment) {
         CTDrawSegmentTextAtY(text, [self fontSizeForRole:role], kern, color, x, bottomY);
         return;

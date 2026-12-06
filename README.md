@@ -20,7 +20,7 @@
 | 日期列 | 默认显示；右键菜单 `Set Date Column` 可 `Show Date` / `Hide Date`，隐藏时页眉只保留 `::`、窗口按内容收窄并持久化 |
 | 周几列 | 默认在时间后显示 `Mon` / `Tue` …；右键菜单 `Set Weekday Column` 可 `Show Weekday` / `Hide Weekday`，与日期列互不影响，隐藏时窗口按内容收窄并持久化 |
 | 秒显示 | 默认显示秒（`HH:mm:ss`）；右键菜单 `Set Seconds` 可 `Show Seconds` / `Hide Seconds`，隐藏后改为 `HH:mm`、按分钟刷新、LIVE 常亮，页眉显示 `SYNC 60s`，窗口按内容收窄并持久化 |
-| 文字字型 | 默认使用终端等宽字体（Menlo）；右键菜单 `Set Font Style` 可切换 `Default` / `Helvetica Neue` / `LED` / `7-Segment`。Helvetica Neue 用 24pt 粗体数字（Fliqlo 风格），LED 用自绘点阵，7-Segment 用自绘七段/十四段数码管，均不引入第三方字体文件 |
+| 文字字型 | 默认使用终端等宽字体（Menlo）；右键菜单 `Set Font Style` 可切换 `Default` / `Helvetica Neue` / `LED` / `7-Segment`。Helvetica Neue 用 24pt 粗体数字（Fliqlo 风格），LED 用自绘点阵，7-Segment 用自绘七段/十四段数码管，均不引入第三方字体文件；时间与时区标签跟随所选字型，AM/PM 固定用 Default 的 Menlo-Bold 以保持易读 |
 | 12/24 小时制 | 默认 24 小时制；右键菜单 `Set Clock Format` 可切换 `24-Hour` / `12-Hour`，12 小时制显示 `hh:mm(:ss)` + AM/PM |
 | AM/PM 位置 | 12 小时制下默认贴在时间左上角；右键菜单 `Set AM/PM Position` 可切到 `Top Right` 右上角，24 小时制下该项置灰 |
 | 背景闪烁提醒 | 默认在每小时 15/25/30/45/55/60 分刻度闪烁；也可切换为「从设置时刻起算、每 5–120 分钟一次」的间隔模式（5 分钟递增，两种模式互斥）；右键菜单可总开关、设置间隔、逐项勾选时刻及自定义闪烁背景色（默认柔和暗绿） |
@@ -120,7 +120,7 @@ tools/
 - 日期列默认显示，可隐藏；隐藏时时间列接管日期列位置、页眉只保留 `::`（`TIMEZONE MATRIX` 文案隐藏）、窗口按内容收窄并保持居中。状态写入 `NSUserDefaults`（`CTShowsDateColumn`），选择 `Show Date` 时清除该项。
 - 周几列默认显示在时间之后、时区标签之前（`Mon` / `Tue` / …，按其所在时区的当地星期），可独立隐藏；隐藏时窗口收窄约 33pt 并保持居中。状态写入 `NSUserDefaults`（`CTShowsWeekday`），选择 `Show Weekday` 时清除该项。
 - 秒默认显示（`HH:mm:ss`），可独立隐藏；隐藏后时间改为 `HH:mm`，按整分对齐刷新（`LIVE` 常亮、页眉 `SYNC 60s`），窗口按行内容收窄（12 小时制约 52pt）并保持居中。状态写入 `NSUserDefaults`（`CTShowsSeconds`），选择 `Show Seconds` 时清除该项。
-- 时间、AM/PM 与时区标签默认使用 Menlo 终端等宽字体；`Set Font Style` 可切换为 `Helvetica Neue`（24pt 粗体、接近 Fliqlo 屏保的方形数字）、`LED`（把 Menlo 字形栅格化成点矩阵后逐点绘制）或 `7-Segment`（自绘七段/十四段数码管：数字用七段，字母用十四段，线段粗细为 0.105×字号）。三种特殊字型都覆盖 AM/PM 与时区标签，不引入任何第三方字体文件；切换后窗口按新字型重新收窄/加宽并保持居中；状态写入 `NSUserDefaults`（`CTFontStyle`，0 默认 / 1 Helvetica Neue / 2 LED / 3 7-Segment），选择 `Default` 时清除该项。
+- 时间与时区标签默认使用 Menlo 终端等宽字体；`Set Font Style` 可切换为 `Helvetica Neue`（24pt 粗体、接近 Fliqlo 屏保的方形数字）、`LED`（把 Menlo 字形栅格化成点矩阵后逐点绘制）或 `7-Segment`（自绘七段/十四段数码管：数字用七段，字母用十四段，线段粗细为 0.105×字号）。AM/PM 固定使用 `Default` 的 Menlo-Bold 8.5pt 正常文字渲染，避免 LED / 数码管下难以区分 AM 与 PM；三种特殊字型都不引入第三方字体文件。切换后窗口按新字型重新收窄/加宽并保持居中；状态写入 `NSUserDefaults`（`CTFontStyle`，0 默认 / 1 Helvetica Neue / 2 LED / 3 7-Segment），选择 `Default` 时清除该项。
 - 时钟默认 24 小时制；切换到 12 小时制后时间改为 `hh:mm(:ss)`，小号 `AM` / `PM` 贴在时间的左上角（默认）或右上角。状态写入 `NSUserDefaults`（`CTUses12HourClock`），切回 `24-Hour` 时清除该项。
 - AM/PM 位置默认左上角；选择 `Top Right` 后写入 `NSUserDefaults`（`CTAmpmAtRight`），选择 `Top Left` 时清除该项。24 小时制下 AM/PM 不显示，该子菜单的两项置灰。
 - 背景闪烁默认开启，两种互斥模式：① 具体时刻——每小时 `15 / 25 / 30 / 45 / 55 / 60` 分（`60` 与 `00` 同义）触发；② 时间间隔——从右键设置那一刻起算，每 `5–120` 分钟（5 分钟递增，最小 5 分钟）触发一次，重启后按原起算时刻续算。触发时整窗背景闪 3 次，单帧 0.14s、总时长约 0.84s；窗口不可见时不计，也不影响秒/分的刷新节奏。
