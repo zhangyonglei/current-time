@@ -6,12 +6,13 @@
 
 - 纯原生程序：Objective-C + AppKit / CoreGraphics，单可执行文件；不使用任何第三方框架、库或运行时（登录项使用系统 `ServiceManagement`）。
 - 严格控制 CPU、内存与发布体积：定时器按整秒对齐，1 Hz 重绘；无后台线程、无网络、无字体资源。
-- 发布包约 348 KB（二进制约 86 KB + 图标 247 KB），常驻内存约 44 MB，空闲 CPU 约 0.1%–0.5%。
+- 发布包约 368 KB（二进制约 104 KB + 图标 247 KB），RSS 约 33 MB / footprint 约 35 MB，可见空闲 CPU 约 0.6%–0.8%，窗口不可见时 0.0%；启动到窗口上屏约 220 ms。
 - 使用 Xcode 命令行工具构建，打包为 `build/CurrentTime.app`，ad-hoc 签名，可安装到 `/Applications`。
 
 ## 2. 主窗口
 
 - 标题 `Current Time`；窗口背景默认纯黑 `#000000`，可经右键菜单改色；不可手动缩放；始终置顶（`NSFloatingWindowLevel`，layer 3）；应用失活时仍保持可见。
+- 刷新跟随窗口可见性：`NSWindowOcclusionState` 不含 visible（完全被遮挡 / 最小化 / 隐藏）时停掉 1 Hz 定时器，`handleTick` 也不再自续；重新可见或回到前台时立即重绘并按整秒续接。
 - 右键菜单：窗口任意位置（含标题栏）右键弹出 `About Current Time`、`Set Window Background`、`Set Window Opacity`、`Set Date Column`、`Set Weekday Column`、`Set Seconds` 与 `Launch at Login`；背景子菜单含 `Default Black` 与 `Choose Color…`（系统 `NSColorPanel`），透明度子菜单含 100%、90% … 30% 预设档位，日期列子菜单含 `Show Date` / `Hide Date`，周几列子菜单含 `Show Weekday` / `Hide Weekday`，秒子菜单含 `Show Seconds` / `Hide Seconds`，当前选项均带勾选标记。
 - `Launch at Login` 为单项开关：勾选经 `SMAppService.mainAppService` 注册登录项，再次点击移除；`Enabled` 或 `RequiresApproval` 均显示勾选，注册后若需用户确认则打开「系统设置 > 通用 > 登录项」；注册/移除失败弹 `NSAlert`，不做静默处理。macOS 13 以下不添加该项。
 - 背景色写入 `NSUserDefaults`（`CTWindowBackgroundColor`，sRGB 四分量），启动时恢复；`Default Black` 清除该项。
@@ -56,8 +57,10 @@
 
 - `make test`：时区配置解析（注释、空行、非法时区、顺序、默认回退）全部通过。
 - `make render`：离屏渲染 `build/preview.png`（主窗口）与 `build/preview-about.png`（About），可用 `--render` / `--render-about` 单独调用。
-- 运行状态核对：`CGWindowList` 读取窗口层级（应为 3）与尺寸；`ps` 采样 CPU / RSS。
-- 像素级核对：预览中左右文字留白应相等（@2x 各 48px，即 24pt）。
+- 运行状态核对：`CGWindowList` 读取窗口层级（应为 3）与尺寸；`top -l N -s 2 -pid` 采样 CPU / RSS，`vmmap -summary` 读 physical footprint。
+- 刷新与可见性核对：`System Events` 把进程 `visible` 置 false 后 CPU 应为 0.0%，恢复 true 后回到约 0.7% 并继续走秒。
+- 启动耗时核对：外部脚本记录 `Process.run()` 到 `CGWindowList` 出现主窗口的间隔（约 220 ms，5 次中位数）；需要分阶段数据时临时在 `main` / `applicationDidFinishLaunching` 打时间戳，测完移除。
+- 像素级核对：预览中左右文字留白应相等（@2x 各 48px，即 24pt）；当前为 18pt 留白，@2x 各 36px。
 
 ## 8. 变更记录（2026-12-04）
 
@@ -90,3 +93,9 @@
 
 - 新增右键菜单 `Launch at Login`：经系统 `ServiceManagement` 的 `SMAppService` 注册/移除登录项，勾选状态跟随系统（`Enabled` / `RequiresApproval`）；需确认时打开登录项设置，失败弹窗提示。
 - 构建链接 `ServiceManagement` 系统框架（仍无第三方依赖）；macOS 13 以下隐藏该菜单项。
+
+## 13. 变更记录（2026-12-06）
+
+- 资源审核实测：可见空闲 CPU 0.6%–0.8%（每次 1 Hz 整窗刷新约 7 ms，与重绘面积无关）；RSS 33 MB / footprint 35 MB；冷启动到窗口上屏约 220 ms（`NSApplication` 初始化 88 ms、窗口构建与上屏 90 ms）。
+- 新增窗口不可见时停表：监听 `NSWindowDidChangeOcclusionStateNotification`，不可见时 invalidate 定时器且 `handleTick` 不再自续，重新可见时立即重绘并续接；实测隐藏时 CPU 0.0%。
+- 尝试过只重绘 LIVE 圆点（`setNeedsDisplayInRect`）以降低 CPU，实测无可测收益（窗口级刷新成本恒定），已回退，仅保留停表优化；启动阶段无低风险可压缩项。

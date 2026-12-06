@@ -135,6 +135,7 @@ static BOOL CTLaunchAtLoginSetEnabled(BOOL enabled, NSError **error) {
 - (void)applyShowsSeconds:(BOOL)showsSeconds persist:(BOOL)persist;
 - (void)setSecondsFromMenu:(NSMenuItem *)sender;
 - (void)toggleLaunchAtLogin:(NSMenuItem *)sender;
+- (void)windowOcclusionChanged:(NSNotification *)notification;
 - (void)showAbout:(id)sender;
 - (void)resetWindowBackground:(id)sender;
 - (void)chooseWindowBackgroundColor:(id)sender;
@@ -166,6 +167,10 @@ static BOOL CTLaunchAtLoginSetEnabled(BOOL enabled, NSError **error) {
     (void)notification;
     [self reloadZonesForce:NO];
     [self.clockView setNeedsDisplay:YES];
+    if (self.tickTimer == nil &&
+        (self.window.occlusionState & NSWindowOcclusionStateVisible) != 0) {
+        [self scheduleNextTick];
+    }
 }
 
 #pragma mark - 界面
@@ -196,6 +201,11 @@ static BOOL CTLaunchAtLoginSetEnabled(BOOL enabled, NSError **error) {
 
     self.window = window;
     self.clockView = view;
+
+    [[NSNotificationCenter defaultCenter] addObserver:self
+                                             selector:@selector(windowOcclusionChanged:)
+                                                 name:NSWindowDidChangeOcclusionStateNotification
+                                               object:window];
 
     if (@available(macOS 14.0, *)) {
         [NSApp activate];
@@ -661,9 +671,26 @@ static BOOL CTLaunchAtLoginSetEnabled(BOOL enabled, NSError **error) {
 
 - (void)handleTick:(NSTimer *)timer {
     (void)timer;
+    self.tickTimer = nil;
+    if ((self.window.occlusionState & NSWindowOcclusionStateVisible) == 0) {
+        return;
+    }
     [self reloadZonesForce:NO];
     [self.clockView setNeedsDisplay:YES];
     [self scheduleNextTick];
+}
+
+- (void)windowOcclusionChanged:(NSNotification *)notification {
+    NSWindow *window = notification.object;
+    if ((window.occlusionState & NSWindowOcclusionStateVisible) != 0) {
+        if (self.tickTimer == nil) {
+            [self.clockView setNeedsDisplay:YES];
+            [self scheduleNextTick];
+        }
+    } else {
+        [self.tickTimer invalidate];
+        self.tickTimer = nil;
+    }
 }
 
 #pragma mark - 离屏渲染（用于自检 / 截图）
