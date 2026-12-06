@@ -15,6 +15,9 @@ NS_ASSUME_NONNULL_BEGIN
 /// 是否显示日期列，默认 YES；赋值后立即重绘，尺寸由 preferredContentSize 反映。
 @property (nonatomic) BOOL showsDateColumn;
 
+/// 是否在时间后显示周几（Mon / Tue …），默认 YES；不随日期列开关联动。
+@property (nonatomic) BOOL showsWeekday;
+
 /// 背景亮度高于 WCAG 分界（0.179）时，窗口改用浅色外观与深色文字。
 + (BOOL)isLightBackgroundColor:(NSColor *)color;
 

@@ -10,6 +10,7 @@ static const CGFloat kCTRowHeight = 30.0;
 static const CGFloat kCTBottomInset = 8.0;
 static const CGFloat kCTDateOffset = 36.0;
 static const CGFloat kCTDateGap = 26.0;
+static const CGFloat kCTWeekdayGap = 13.0;
 static const CGFloat kCTLabelGap = 18.0;
 static const CGFloat kCTTimeFontSize = 24.0;
 static const CGFloat kCTDateFontSize = 14.0;
@@ -112,6 +113,7 @@ static NSDateFormatter *CTFormatter(NSString *format) {
 @implementation CTClockView {
     NSDateFormatter *_dateFormatter;
     NSDateFormatter *_timeFormatter;
+    NSDateFormatter *_weekdayFormatter;
 }
 
 - (instancetype)initWithFrame:(NSRect)frameRect {
@@ -119,8 +121,10 @@ static NSDateFormatter *CTFormatter(NSString *format) {
     if (self) {
         _dateFormatter = CTFormatter(@"yyyy-MM-dd");
         _timeFormatter = CTFormatter(@"HH:mm:ss");
+        _weekdayFormatter = CTFormatter(@"EEE");
         _backgroundColor = [NSColor blackColor];
         _showsDateColumn = YES;
+        _showsWeekday = YES;
     }
     return self;
 }
@@ -130,6 +134,14 @@ static NSDateFormatter *CTFormatter(NSString *format) {
         return;
     }
     _showsDateColumn = showsDateColumn;
+    [self setNeedsDisplay:YES];
+}
+
+- (void)setShowsWeekday:(BOOL)showsWeekday {
+    if (_showsWeekday == showsWeekday) {
+        return;
+    }
+    _showsWeekday = showsWeekday;
     [self setNeedsDisplay:YES];
 }
 
@@ -196,6 +208,7 @@ static NSDateFormatter *CTFormatter(NSString *format) {
         NSTimeZone *timeZone = zone.timeZone;
         _dateFormatter.timeZone = timeZone;
         _timeFormatter.timeZone = timeZone;
+        _weekdayFormatter.timeZone = timeZone;
 
         CGFloat centerY = rowsTop - rowHeight * ((CGFloat)i + 0.5);
 
@@ -214,9 +227,18 @@ static NSDateFormatter *CTFormatter(NSString *format) {
         NSAttributedString *time = CTText([_timeFormatter stringFromDate:now],
                                          @"Menlo-Bold", kCTTimeFontSize, timeColor, 1.0, glow);
         CTDrawCenteredAtY(time, timeX, centerY);
+        CGFloat cursorX = timeX + time.size.width;
+
+        if (self.showsWeekday) {
+            NSAttributedString *weekday = CTText([_weekdayFormatter stringFromDate:now],
+                                                @"Menlo-Regular", kCTDateFontSize, dateColor, 0.6, nil);
+            cursorX += kCTWeekdayGap;
+            CTDrawCenteredAtY(weekday, cursorX, centerY);
+            cursorX += weekday.size.width;
+        }
 
         NSAttributedString *label = CTText(zone.label, @"Menlo-Bold", kCTLabelFontSize, labelColor, 2.0, nil);
-        CTDrawCenteredAtY(label, timeX + time.size.width + kCTLabelGap, centerY);
+        CTDrawCenteredAtY(label, cursorX + kCTLabelGap, centerY);
     }
 
     if (zones.count == 0) {
@@ -253,6 +275,11 @@ static NSDateFormatter *CTFormatter(NSString *format) {
     }
     CGFloat timeWidth = CTText(@"00:00:00", @"Menlo-Bold", kCTTimeFontSize,
                                [NSColor blackColor], 1.0, nil).size.width;
+    CGFloat weekdayWidth = 0.0;
+    if (self.showsWeekday) {
+        weekdayWidth = kCTWeekdayGap + CTText(@"Mon", @"Menlo-Regular", kCTDateFontSize,
+                                              [NSColor blackColor], 0.6, nil).size.width;
+    }
 
     CGFloat maxLabelWidth = 0.0;
     for (CTZone *zone in zones) {
@@ -267,7 +294,8 @@ static NSDateFormatter *CTFormatter(NSString *format) {
     }
 
     CGFloat dateColumnWidth = self.showsDateColumn ? dateWidth + kCTDateGap : 0.0;
-    CGFloat rowWidth = kCTDateOffset + dateColumnWidth + timeWidth + kCTLabelGap + maxLabelWidth;
+    CGFloat rowWidth = kCTDateOffset + dateColumnWidth + timeWidth + weekdayWidth +
+                       kCTLabelGap + maxLabelWidth;
     CGFloat width = ceil(2.0 * kCTPadX + MAX(headerWidth, rowWidth));
 
     NSUInteger rows = MAX((NSUInteger)1, zones.count);

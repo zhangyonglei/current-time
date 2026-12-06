@@ -15,6 +15,7 @@ static const CGFloat kAboutHeight = 300.0;
 static NSString *const kCTBackgroundColorKey = @"CTWindowBackgroundColor";
 static NSString *const kCTWindowOpacityKey = @"CTWindowOpacity";
 static NSString *const kCTShowsDateColumnKey = @"CTShowsDateColumn";
+static NSString *const kCTShowsWeekdayKey = @"CTShowsWeekday";
 static const CGFloat kCTMinWindowOpacity = 0.3;
 
 /// 主窗口：右键在窗口任意位置（含标题栏）弹出快捷菜单。
@@ -105,6 +106,9 @@ static NSString *CTResolveConfigPath(void) {
 - (BOOL)savedShowsDateColumn;
 - (void)applyShowsDateColumn:(BOOL)showsDateColumn persist:(BOOL)persist;
 - (void)setDateColumnFromMenu:(NSMenuItem *)sender;
+- (BOOL)savedShowsWeekday;
+- (void)applyShowsWeekday:(BOOL)showsWeekday persist:(BOOL)persist;
+- (void)setWeekdayFromMenu:(NSMenuItem *)sender;
 - (void)showAbout:(id)sender;
 - (void)resetWindowBackground:(id)sender;
 - (void)chooseWindowBackgroundColor:(id)sender;
@@ -119,6 +123,7 @@ static NSString *CTResolveConfigPath(void) {
     [self applyWindowBackground:[self savedWindowBackground] persist:NO];
     [self applyWindowOpacity:[self savedWindowOpacity] persist:NO];
     self.clockView.showsDateColumn = [self savedShowsDateColumn];
+    self.clockView.showsWeekday = [self savedShowsWeekday];
     self.configPath = CTResolveConfigPath();
     [self reloadZonesForce:YES];
     [self.window center];
@@ -283,6 +288,23 @@ static NSString *CTResolveConfigPath(void) {
     dateColumn.submenu = dateColumnMenu;
     [menu addItem:dateColumn];
 
+    NSMenuItem *weekdayColumn = [[NSMenuItem alloc] initWithTitle:@"Set Weekday Column"
+                                                           action:nil
+                                                    keyEquivalent:@""];
+    NSMenu *weekdayMenu = [[NSMenu alloc] initWithTitle:@"Set Weekday Column"];
+    NSMenuItem *showWeekday = [weekdayMenu addItemWithTitle:@"Show Weekday"
+                                                     action:@selector(setWeekdayFromMenu:)
+                                              keyEquivalent:@""];
+    showWeekday.target = self;
+    showWeekday.tag = 1;
+    NSMenuItem *hideWeekday = [weekdayMenu addItemWithTitle:@"Hide Weekday"
+                                                     action:@selector(setWeekdayFromMenu:)
+                                              keyEquivalent:@""];
+    hideWeekday.target = self;
+    hideWeekday.tag = 0;
+    weekdayColumn.submenu = weekdayMenu;
+    [menu addItem:weekdayColumn];
+
     return menu;
 }
 
@@ -294,6 +316,9 @@ static NSString *CTResolveConfigPath(void) {
         item.state = fabs(current * 100.0 - item.tag) < 0.5 ? NSControlStateValueOn : NSControlStateValueOff;
     } else if (item.action == @selector(setDateColumnFromMenu:)) {
         BOOL visible = self.clockView.showsDateColumn;
+        item.state = (visible == (item.tag != 0)) ? NSControlStateValueOn : NSControlStateValueOff;
+    } else if (item.action == @selector(setWeekdayFromMenu:)) {
+        BOOL visible = self.clockView.showsWeekday;
         item.state = (visible == (item.tag != 0)) ? NSControlStateValueOn : NSControlStateValueOff;
     }
     return YES;
@@ -424,6 +449,32 @@ static NSString *CTResolveConfigPath(void) {
     [self applyShowsDateColumn:(sender.tag != 0) persist:YES];
 }
 
+#pragma mark - 周几列
+
+- (BOOL)savedShowsWeekday {
+    id stored = [[NSUserDefaults standardUserDefaults] objectForKey:kCTShowsWeekdayKey];
+    return [stored isKindOfClass:[NSNumber class]] ? [stored boolValue] : YES;
+}
+
+- (void)applyShowsWeekday:(BOOL)showsWeekday persist:(BOOL)persist {
+    self.clockView.showsWeekday = showsWeekday;
+    [self applyPreferredWindowSize];
+    [self.clockView setNeedsDisplay:YES];
+
+    if (persist) {
+        NSUserDefaults *defaults = [NSUserDefaults standardUserDefaults];
+        if (showsWeekday) {
+            [defaults removeObjectForKey:kCTShowsWeekdayKey];
+        } else {
+            [defaults setBool:NO forKey:kCTShowsWeekdayKey];
+        }
+    }
+}
+
+- (void)setWeekdayFromMenu:(NSMenuItem *)sender {
+    [self applyShowsWeekday:(sender.tag != 0) persist:YES];
+}
+
 - (void)showAbout:(id)sender {
     (void)sender;
     if (self.aboutWindow == nil) {
@@ -512,6 +563,7 @@ static NSString *CTResolveConfigPath(void) {
 - (BOOL)renderToFile:(NSString *)path {
     self.clockView = [[CTClockView alloc] initWithFrame:NSMakeRect(0, 0, kWindowWidth, kWindowHeight)];
     self.clockView.showsDateColumn = [self savedShowsDateColumn];
+    self.clockView.showsWeekday = [self savedShowsWeekday];
     self.configPath = CTResolveConfigPath();
     [self reloadZonesForce:YES];
 

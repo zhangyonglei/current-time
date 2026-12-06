@@ -18,8 +18,9 @@
 | 窗口背景 | 默认纯黑 `#000000`；右键菜单可换色并在下次启动恢复 |
 | 窗口透明度 | 右键菜单 `Set Window Opacity` 可选 100%–30%；写入 `NSUserDefaults`，下次启动恢复 |
 | 日期列 | 默认显示；右键菜单 `Set Date Column` 可 `Show Date` / `Hide Date`，隐藏时页眉只保留 `::`、窗口按内容收窄并持久化 |
+| 周几列 | 默认在时间后显示 `Mon` / `Tue` …；右键菜单 `Set Weekday Column` 可 `Show Weekday` / `Hide Weekday`，与日期列互不影响，隐藏时窗口按内容收窄并持久化 |
 | 窗口行为 | 始终置顶（floating level）；宽度按内容自适应，左右留白对称，行距紧凑 |
-| 右键菜单 | 窗口任意位置（含标题栏）右键：`About Current Time` / `Set Window Background` / `Set Window Opacity` / `Set Date Column` |
+| 右键菜单 | 窗口任意位置（含标题栏）右键：`About Current Time` / `Set Window Background` / `Set Window Opacity` / `Set Date Column` / `Set Weekday Column` |
 | 多时区显示 | 默认 CST / UTC / GMT / PST，顺序与标签可配置；不显示 UTC 偏移 |
 | 黑客高级感 | 荧光配色、文字辉光、扫描线、四角取景框、闪烁光标、LIVE 指示 |
 | 自适应对比度 | 换背景色后按亮度自动加深/提亮文字、扫描线与角标，标题栏外观同步切换 |
@@ -104,13 +105,14 @@ tools/
 ## 说明
 
 - 主窗口只显示各时区时间；作者、版权、编译时间与版本号都在 `About Current Time`（⌘W 或 Esc 关闭）。
-- 右键窗口任意位置（含标题栏）可打开 `About Current Time`、`Set Window Background`、`Set Window Opacity` 或 `Set Date Column`；背景子菜单可选 `Default Black` 或 `Choose Color…` 调出系统取色器，透明度子菜单可选 100%、90% … 30%，日期列子菜单可选 `Show Date` / `Hide Date`。
+- 右键窗口任意位置（含标题栏）可打开 `About Current Time`、`Set Window Background`、`Set Window Opacity`、`Set Date Column` 或 `Set Weekday Column`；背景子菜单可选 `Default Black` 或 `Choose Color…` 调出系统取色器，透明度子菜单可选 100%、90% … 30%，日期列子菜单可选 `Show Date` / `Hide Date`，周几列子菜单可选 `Show Weekday` / `Hide Weekday`。
 - 背景色写入 `NSUserDefaults`（`CTWindowBackgroundColor`），重启后自动恢复；`Default Black` 清除该项。
 - 透明度写入 `NSUserDefaults`（`CTWindowOpacity`，0.3–1.0），重启后自动恢复；选择 100% 时清除该项，菜单中当前档位带勾选标记。
-- 日期列默认显示，可隐藏；隐藏时时间列接管日期列位置、页眉只保留 `::`（`TIMEZONE MATRIX` 文案隐藏）、窗口按内容收窄（默认 376→260pt）并保持居中。状态写入 `NSUserDefaults`（`CTShowsDateColumn`），选择 `Show Date` 时清除该项。
+- 日期列默认显示，可隐藏；隐藏时时间列接管日期列位置、页眉只保留 `::`（`TIMEZONE MATRIX` 文案隐藏）、窗口按内容收窄并保持居中。状态写入 `NSUserDefaults`（`CTShowsDateColumn`），选择 `Show Date` 时清除该项。
+- 周几列默认显示在时间之后、时区标签之前（`Mon` / `Tue` / …，按其所在时区的当地星期），可独立隐藏；隐藏时窗口收窄约 40pt 并保持居中。状态写入 `NSUserDefaults`（`CTShowsWeekday`），选择 `Show Weekday` 时清除该项。
 - 文字、扫描线、角标按背景相对亮度自动调整明暗（时间/日期/标签对比度目标 ≥ 4.5:1），浅色底关闭辉光；标题栏外观同步在深色/浅色间切换。
 - 主窗口页眉左侧为 `:: TIMEZONE MATRIX`（右移 12pt 避开左上角标），右侧为 `● LIVE / SYNC 1s`，不再显示 `CURRENT TIME`；隐藏日期列时左侧只保留 `::`，`TIMEZONE MATRIX` 文案隐藏，右侧状态不变。
-- 主窗口始终置顶，并随配置的标签长度与时区数量自动调整宽高（默认 4 个时区约 376×196pt，左右各 24pt 对称留白）。
+- 主窗口始终置顶，并随配置的标签长度与时区数量自动调整宽高（默认 4 个时区约 416×196pt，左右各 24pt 对称留白；隐藏日期列收窄至 300pt，日期与周几都隐藏为 260pt）。
 - 时间字号 24pt、行距 30pt，只留约 2pt 的行间空隙；窗口禁止手动缩放以保持排版。
 - 时区数据来自系统 zoneinfo，DST 切换由系统时区规则自动处理。
 - 采用随背景亮度自适应的标题栏外观（深色底用深色外观，浅色底用浅色外观）；标题仍为 `Current Time`。
