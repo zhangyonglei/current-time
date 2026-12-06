@@ -21,6 +21,12 @@ NS_ASSUME_NONNULL_BEGIN
 /// 时间是否显示秒（HH:mm:ss / HH:mm），默认 YES；赋值后立即重绘，尺寸由 preferredContentSize 反映。
 @property (nonatomic) BOOL showsSeconds;
 
+/// 是否使用 12 小时制（hh:mm:ss + AM/PM），默认 NO（24 小时制）；赋值后立即重绘。
+@property (nonatomic) BOOL uses12HourClock;
+
+/// 12 小时制下 AM / PM 贴时间的左上角还是右上角，默认 NO（左上角）；赋值后立即重绘。
+@property (nonatomic) BOOL ampmAtRight;
+
 /// 背景亮度高于 WCAG 分界（0.179）时，窗口改用浅色外观与深色文字。
 + (BOOL)isLightBackgroundColor:(NSColor *)color;
 

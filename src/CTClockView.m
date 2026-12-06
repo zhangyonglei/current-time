@@ -15,6 +15,8 @@ static const CGFloat kCTLabelGap = 14.0;
 static const CGFloat kCTTimeFontSize = 22.0;
 static const CGFloat kCTDateFontSize = 12.5;
 static const CGFloat kCTLabelFontSize = 14.0;
+static const CGFloat kCTAmpmFontSize = 8.5;
+static const CGFloat kCTAmpmGap = 3.5;
 
 static NSColor *CTColor(CGFloat r, CGFloat g, CGFloat b, CGFloat a) {
     return [NSColor colorWithSRGBRed:r green:g blue:b alpha:a];
@@ -114,6 +116,7 @@ static NSDateFormatter *CTFormatter(NSString *format) {
     NSDateFormatter *_dateFormatter;
     NSDateFormatter *_timeFormatter;
     NSDateFormatter *_weekdayFormatter;
+    NSDateFormatter *_ampmFormatter;
 }
 
 - (instancetype)initWithFrame:(NSRect)frameRect {
@@ -122,10 +125,13 @@ static NSDateFormatter *CTFormatter(NSString *format) {
         _dateFormatter = CTFormatter(@"yyyy-MM-dd");
         _timeFormatter = CTFormatter(@"HH:mm:ss");
         _weekdayFormatter = CTFormatter(@"EEE");
+        _ampmFormatter = CTFormatter(@"a");
         _backgroundColor = [NSColor blackColor];
         _showsDateColumn = YES;
         _showsWeekday = YES;
         _showsSeconds = YES;
+        _uses12HourClock = NO;
+        _ampmAtRight = NO;
     }
     return self;
 }
@@ -151,8 +157,32 @@ static NSDateFormatter *CTFormatter(NSString *format) {
         return;
     }
     _showsSeconds = showsSeconds;
-    _timeFormatter.dateFormat = showsSeconds ? @"HH:mm:ss" : @"HH:mm";
+    _timeFormatter.dateFormat = [self timeFormatString];
     [self setNeedsDisplay:YES];
+}
+
+- (void)setUses12HourClock:(BOOL)uses12HourClock {
+    if (_uses12HourClock == uses12HourClock) {
+        return;
+    }
+    _uses12HourClock = uses12HourClock;
+    _timeFormatter.dateFormat = [self timeFormatString];
+    [self setNeedsDisplay:YES];
+}
+
+- (void)setAmpmAtRight:(BOOL)ampmAtRight {
+    if (_ampmAtRight == ampmAtRight) {
+        return;
+    }
+    _ampmAtRight = ampmAtRight;
+    [self setNeedsDisplay:YES];
+}
+
+- (NSString *)timeFormatString {
+    if (self.uses12HourClock) {
+        return self.showsSeconds ? @"hh:mm:ss" : @"hh:mm";
+    }
+    return self.showsSeconds ? @"HH:mm:ss" : @"HH:mm";
 }
 
 - (BOOL)isOpaque {
@@ -221,6 +251,7 @@ static NSDateFormatter *CTFormatter(NSString *format) {
         _dateFormatter.timeZone = timeZone;
         _timeFormatter.timeZone = timeZone;
         _weekdayFormatter.timeZone = timeZone;
+        _ampmFormatter.timeZone = timeZone;
 
         CGFloat centerY = rowsTop - rowHeight * ((CGFloat)i + 0.5);
 
@@ -238,8 +269,28 @@ static NSDateFormatter *CTFormatter(NSString *format) {
         }
         NSAttributedString *time = CTText([_timeFormatter stringFromDate:now],
                                          @"Menlo-Bold", kCTTimeFontSize, timeColor, 1.0, glow);
+        CGFloat ampmColumn = 0.0;
+        if (self.uses12HourClock) {
+            ampmColumn = CTText(@"AM", @"Menlo-Bold", kCTAmpmFontSize,
+                                timeColor, 0.6, nil).size.width + kCTAmpmGap;
+            if (!self.ampmAtRight) {
+                timeX += ampmColumn;
+            }
+        }
         CTDrawCenteredAtY(time, timeX, centerY);
         CGFloat cursorX = timeX + time.size.width;
+
+        if (self.uses12HourClock) {
+            NSAttributedString *ampm = CTText([_ampmFormatter stringFromDate:now],
+                                             @"Menlo-Bold", kCTAmpmFontSize, dateColor, 0.6, nil);
+            CGFloat ampmX = self.ampmAtRight ? cursorX + kCTAmpmGap : timeX - ampmColumn;
+            // 贴在时间文字框的左上 / 右上角，像上标一样浮在大字号上方。
+            CGFloat ampmY = centerY + time.size.height / 2.0 - ampm.size.height;
+            [ampm drawAtPoint:NSMakePoint(ampmX, ampmY)];
+            if (self.ampmAtRight) {
+                cursorX += ampmColumn;
+            }
+        }
 
         if (self.showsWeekday) {
             NSAttributedString *weekday = CTText([_weekdayFormatter stringFromDate:now],
@@ -289,6 +340,11 @@ static NSDateFormatter *CTFormatter(NSString *format) {
     CGFloat timeWidth = CTText(self.showsSeconds ? @"00:00:00" : @"00:00",
                                @"Menlo-Bold", kCTTimeFontSize,
                                [NSColor blackColor], 1.0, nil).size.width;
+    CGFloat ampmColumn = 0.0;
+    if (self.uses12HourClock) {
+        ampmColumn = CTText(@"AM", @"Menlo-Bold", kCTAmpmFontSize,
+                            [NSColor blackColor], 0.6, nil).size.width + kCTAmpmGap;
+    }
     CGFloat weekdayWidth = 0.0;
     if (self.showsWeekday) {
         weekdayWidth = kCTWeekdayGap + CTText(@"Mon", @"Menlo-Regular", kCTDateFontSize,
@@ -308,7 +364,7 @@ static NSDateFormatter *CTFormatter(NSString *format) {
     }
 
     CGFloat dateColumnWidth = self.showsDateColumn ? dateWidth + kCTDateGap : 0.0;
-    CGFloat rowWidth = kCTDateOffset + dateColumnWidth + timeWidth + weekdayWidth +
+    CGFloat rowWidth = kCTDateOffset + dateColumnWidth + timeWidth + ampmColumn + weekdayWidth +
                        kCTLabelGap + maxLabelWidth;
     CGFloat width = ceil(2.0 * kCTPadX + MAX(headerWidth, rowWidth));
 

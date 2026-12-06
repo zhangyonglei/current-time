@@ -18,6 +18,8 @@ static NSString *const kCTWindowOpacityKey = @"CTWindowOpacity";
 static NSString *const kCTShowsDateColumnKey = @"CTShowsDateColumn";
 static NSString *const kCTShowsWeekdayKey = @"CTShowsWeekday";
 static NSString *const kCTShowsSecondsKey = @"CTShowsSeconds";
+static NSString *const kCTUses12HourClockKey = @"CTUses12HourClock";
+static NSString *const kCTAmpmAtRightKey = @"CTAmpmAtRight";
 static const CGFloat kCTMinWindowOpacity = 0.3;
 
 /// 主窗口：右键在窗口任意位置（含标题栏）弹出快捷菜单。
@@ -134,6 +136,12 @@ static BOOL CTLaunchAtLoginSetEnabled(BOOL enabled, NSError **error) {
 - (BOOL)savedShowsSeconds;
 - (void)applyShowsSeconds:(BOOL)showsSeconds persist:(BOOL)persist;
 - (void)setSecondsFromMenu:(NSMenuItem *)sender;
+- (BOOL)savedUses12HourClock;
+- (void)applyUses12HourClock:(BOOL)uses12HourClock persist:(BOOL)persist;
+- (void)setClockFormatFromMenu:(NSMenuItem *)sender;
+- (BOOL)savedAmpmAtRight;
+- (void)applyAmpmAtRight:(BOOL)ampmAtRight persist:(BOOL)persist;
+- (void)setAmpmPositionFromMenu:(NSMenuItem *)sender;
 - (void)toggleLaunchAtLogin:(NSMenuItem *)sender;
 - (void)windowOcclusionChanged:(NSNotification *)notification;
 - (void)showAbout:(id)sender;
@@ -152,6 +160,8 @@ static BOOL CTLaunchAtLoginSetEnabled(BOOL enabled, NSError **error) {
     self.clockView.showsDateColumn = [self savedShowsDateColumn];
     self.clockView.showsWeekday = [self savedShowsWeekday];
     self.clockView.showsSeconds = [self savedShowsSeconds];
+    self.clockView.uses12HourClock = [self savedUses12HourClock];
+    self.clockView.ampmAtRight = [self savedAmpmAtRight];
     self.configPath = CTResolveConfigPath();
     [self reloadZonesForce:YES];
     [self.window center];
@@ -359,6 +369,40 @@ static BOOL CTLaunchAtLoginSetEnabled(BOOL enabled, NSError **error) {
     seconds.submenu = secondsMenu;
     [menu addItem:seconds];
 
+    NSMenuItem *clockFormat = [[NSMenuItem alloc] initWithTitle:@"Set Clock Format"
+                                                         action:nil
+                                                  keyEquivalent:@""];
+    NSMenu *clockFormatMenu = [[NSMenu alloc] initWithTitle:@"Set Clock Format"];
+    NSMenuItem *hour24 = [clockFormatMenu addItemWithTitle:@"24-Hour"
+                                                    action:@selector(setClockFormatFromMenu:)
+                                             keyEquivalent:@""];
+    hour24.target = self;
+    hour24.tag = 0;
+    NSMenuItem *hour12 = [clockFormatMenu addItemWithTitle:@"12-Hour"
+                                                    action:@selector(setClockFormatFromMenu:)
+                                             keyEquivalent:@""];
+    hour12.target = self;
+    hour12.tag = 1;
+    clockFormat.submenu = clockFormatMenu;
+    [menu addItem:clockFormat];
+
+    NSMenuItem *ampmPosition = [[NSMenuItem alloc] initWithTitle:@"Set AM/PM Position"
+                                                          action:nil
+                                                   keyEquivalent:@""];
+    NSMenu *ampmMenu = [[NSMenu alloc] initWithTitle:@"Set AM/PM Position"];
+    NSMenuItem *ampmLeft = [ampmMenu addItemWithTitle:@"Top Left"
+                                               action:@selector(setAmpmPositionFromMenu:)
+                                        keyEquivalent:@""];
+    ampmLeft.target = self;
+    ampmLeft.tag = 0;
+    NSMenuItem *ampmRight = [ampmMenu addItemWithTitle:@"Top Right"
+                                                action:@selector(setAmpmPositionFromMenu:)
+                                         keyEquivalent:@""];
+    ampmRight.target = self;
+    ampmRight.tag = 1;
+    ampmPosition.submenu = ampmMenu;
+    [menu addItem:ampmPosition];
+
     if (@available(macOS 13.0, *)) {
         NSMenuItem *launchAtLogin = [menu addItemWithTitle:@"Launch at Login"
                                                     action:@selector(toggleLaunchAtLogin:)
@@ -384,6 +428,14 @@ static BOOL CTLaunchAtLoginSetEnabled(BOOL enabled, NSError **error) {
     } else if (item.action == @selector(setSecondsFromMenu:)) {
         BOOL visible = self.clockView.showsSeconds;
         item.state = (visible == (item.tag != 0)) ? NSControlStateValueOn : NSControlStateValueOff;
+    } else if (item.action == @selector(setClockFormatFromMenu:)) {
+        BOOL twelveHour = self.clockView.uses12HourClock;
+        item.state = (twelveHour == (item.tag != 0)) ? NSControlStateValueOn : NSControlStateValueOff;
+    } else if (item.action == @selector(setAmpmPositionFromMenu:)) {
+        BOOL atRight = self.clockView.ampmAtRight;
+        item.state = (atRight == (item.tag != 0)) ? NSControlStateValueOn : NSControlStateValueOff;
+        // 24 小时制不显示 AM / PM，位置选项无效。
+        item.enabled = self.clockView.uses12HourClock;
     } else if (item.action == @selector(toggleLaunchAtLogin:)) {
         item.state = CTLaunchAtLoginIsEnabled() ? NSControlStateValueOn : NSControlStateValueOff;
     }
@@ -573,6 +625,55 @@ static BOOL CTLaunchAtLoginSetEnabled(BOOL enabled, NSError **error) {
     [self applyShowsSeconds:(sender.tag != 0) persist:YES];
 }
 
+#pragma mark - 12 小时制
+
+- (BOOL)savedUses12HourClock {
+    id stored = [[NSUserDefaults standardUserDefaults] objectForKey:kCTUses12HourClockKey];
+    return [stored isKindOfClass:[NSNumber class]] ? [stored boolValue] : NO;
+}
+
+- (void)applyUses12HourClock:(BOOL)uses12HourClock persist:(BOOL)persist {
+    self.clockView.uses12HourClock = uses12HourClock;
+    [self applyPreferredWindowSize];
+    [self.clockView setNeedsDisplay:YES];
+
+    if (persist) {
+        NSUserDefaults *defaults = [NSUserDefaults standardUserDefaults];
+        if (uses12HourClock) {
+            [defaults setBool:YES forKey:kCTUses12HourClockKey];
+        } else {
+            [defaults removeObjectForKey:kCTUses12HourClockKey];
+        }
+    }
+}
+
+- (void)setClockFormatFromMenu:(NSMenuItem *)sender {
+    [self applyUses12HourClock:(sender.tag != 0) persist:YES];
+}
+
+- (BOOL)savedAmpmAtRight {
+    id stored = [[NSUserDefaults standardUserDefaults] objectForKey:kCTAmpmAtRightKey];
+    return [stored isKindOfClass:[NSNumber class]] ? [stored boolValue] : NO;
+}
+
+- (void)applyAmpmAtRight:(BOOL)ampmAtRight persist:(BOOL)persist {
+    self.clockView.ampmAtRight = ampmAtRight;
+    [self.clockView setNeedsDisplay:YES];
+
+    if (persist) {
+        NSUserDefaults *defaults = [NSUserDefaults standardUserDefaults];
+        if (ampmAtRight) {
+            [defaults setBool:YES forKey:kCTAmpmAtRightKey];
+        } else {
+            [defaults removeObjectForKey:kCTAmpmAtRightKey];
+        }
+    }
+}
+
+- (void)setAmpmPositionFromMenu:(NSMenuItem *)sender {
+    [self applyAmpmAtRight:(sender.tag != 0) persist:YES];
+}
+
 #pragma mark - 开机自启
 
 - (void)toggleLaunchAtLogin:(NSMenuItem *)sender {
@@ -708,6 +809,8 @@ static BOOL CTLaunchAtLoginSetEnabled(BOOL enabled, NSError **error) {
     self.clockView.showsDateColumn = [self savedShowsDateColumn];
     self.clockView.showsWeekday = [self savedShowsWeekday];
     self.clockView.showsSeconds = [self savedShowsSeconds];
+    self.clockView.uses12HourClock = [self savedUses12HourClock];
+    self.clockView.ampmAtRight = [self savedAmpmAtRight];
     self.configPath = CTResolveConfigPath();
     [self reloadZonesForce:YES];
 
