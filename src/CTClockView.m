@@ -17,6 +17,24 @@ static const CGFloat kCTDateFontSize = 12.5;
 static const CGFloat kCTLabelFontSize = 14.0;
 static const CGFloat kCTAmpmFontSize = 8.5;
 static const CGFloat kCTAmpmGap = 3.5;
+static const CGFloat kCTFlipTimeFontSize = 24.0;
+static const CGFloat kCTFlipAmpmFontSize = 9.5;
+static const CGFloat kCTLEDAmpmFontSize = 10.0;
+static const CGFloat kCTSegmentTimeSize = 24.0;
+static const CGFloat kCTSegmentLabelSize = 15.0;
+static const CGFloat kCTSegmentAmpmSize = 10.0;
+
+/// 时间 / AM/PM / 时区标签三处需要随 Set Font Style 切换的字型角色。
+typedef NS_ENUM(NSInteger, CTTextRole) {
+    CTTextRoleTime,
+    CTTextRoleAmpm,
+    CTTextRoleLabel,
+};
+
+typedef struct {
+    CGFloat width;
+    CGFloat height;
+} CTTextMetrics;
 
 static NSColor *CTColor(CGFloat r, CGFloat g, CGFloat b, CGFloat a) {
     return [NSColor colorWithSRGBRed:r green:g blue:b alpha:a];
@@ -109,6 +127,310 @@ static void CTDrawRightAligned(NSAttributedString *text, CGFloat rightX, CGFloat
     CTDrawCenteredAtY(text, rightX - text.size.width, centerY);
 }
 
+/// 把文字栅格化成点阵：每个格子按覆盖率决定是否点亮，形成 LED 点矩阵效果。
+static unsigned char *CTCreateLEDMask(NSAttributedString *text,
+                                      CGFloat cell,
+                                      NSInteger *outColumns,
+                                      NSInteger *outRows) {
+    NSSize textSize = text.size;
+    NSInteger columns = MAX((NSInteger)1, (NSInteger)ceil(textSize.width / cell));
+    NSInteger rows = MAX((NSInteger)1, (NSInteger)ceil(textSize.height / cell));
+    const NSInteger sample = 4;
+    NSInteger pxPerCell = MAX((NSInteger)1, (NSInteger)lround(cell * sample));
+    NSInteger pxWide = columns * pxPerCell;
+    NSInteger pxHigh = rows * pxPerCell;
+
+    NSBitmapImageRep *rep = [[NSBitmapImageRep alloc] initWithBitmapDataPlanes:NULL
+                                                                    pixelsWide:pxWide
+                                                                    pixelsHigh:pxHigh
+                                                                 bitsPerSample:8
+                                                               samplesPerPixel:4
+                                                                      hasAlpha:YES
+                                                                      isPlanar:NO
+                                                                colorSpaceName:NSDeviceRGBColorSpace
+                                                                   bytesPerRow:0
+                                                                  bitsPerPixel:0];
+    if (rep == nil || rep.bitmapData == NULL) {
+        return NULL;
+    }
+
+    NSGraphicsContext *context = [NSGraphicsContext graphicsContextWithBitmapImageRep:rep];
+    [NSGraphicsContext saveGraphicsState];
+    NSGraphicsContext.currentContext = context;
+    CGContextScaleCTM(context.CGContext, sample, sample);
+    [[NSColor whiteColor] set];
+    [text drawAtPoint:NSMakePoint(0.0, 0.0)];
+    [NSGraphicsContext restoreGraphicsState];
+
+    unsigned char *mask = calloc((size_t)(columns * rows), sizeof(unsigned char));
+    if (mask == NULL) {
+        return NULL;
+    }
+
+    NSInteger pixelsPerCell = pxPerCell * pxPerCell;
+    for (NSInteger row = 0; row < rows; row++) {
+        for (NSInteger column = 0; column < columns; column++) {
+            NSInteger lit = 0;
+            for (NSInteger y = 0; y < pxPerCell; y++) {
+                // 位图内存自上而下，而点阵行号自下而上，与视图坐标保持一致。
+                NSInteger py = pxHigh - 1 - (row * pxPerCell + y);
+                const unsigned char *sourceRow = rep.bitmapData + py * rep.bytesPerRow;
+                for (NSInteger x = 0; x < pxPerCell; x++) {
+                    NSInteger px = column * pxPerCell + x;
+                    if (sourceRow[px * 4 + 3] > 40) {
+                        lit++;
+                    }
+                }
+            }
+            if ((double)lit / (double)pixelsPerCell > 0.28) {
+                mask[row * columns + column] = 1;
+            }
+        }
+    }
+
+    *outColumns = columns;
+    *outRows = rows;
+    return mask;
+}
+
+static void CTDrawLEDTextAtY(NSAttributedString *text,
+                             NSColor *color,
+                             CGFloat x,
+                             CGFloat originY) {
+    if (text.length == 0) {
+        return;
+    }
+    NSFont *font = [text attribute:NSFontAttributeName atIndex:0 effectiveRange:NULL];
+    if (font == nil) {
+        return;
+    }
+
+    CGFloat cell = MAX(1.4, font.pointSize / 11.0);
+    NSInteger columns = 0;
+    NSInteger rows = 0;
+    unsigned char *mask = CTCreateLEDMask(text, cell, &columns, &rows);
+    if (mask == NULL) {
+        return;
+    }
+
+    CGFloat diameter = cell * 0.82;
+    CGFloat inset = (cell - diameter) / 2.0;
+    CGContextRef cg = NSGraphicsContext.currentContext.CGContext;
+    CGContextSaveGState(cg);
+    CGContextSetFillColorWithColor(cg, color.CGColor);
+    for (NSInteger row = 0; row < rows; row++) {
+        for (NSInteger column = 0; column < columns; column++) {
+            if (mask[row * columns + column] == 0) {
+                continue;
+            }
+            CGRect dot = CGRectMake(x + column * cell + inset,
+                                    originY + row * cell + inset,
+                                    diameter,
+                                    diameter);
+            CGContextFillEllipseInRect(cg, dot);
+        }
+    }
+    CGContextRestoreGState(cg);
+    free(mask);
+}
+
+/// 十四段数码管：上下横、左右竖、中间横、左右斜与中央竖。
+enum {
+    CTSegA = 1 << 0,
+    CTSegB = 1 << 1,
+    CTSegC = 1 << 2,
+    CTSegD = 1 << 3,
+    CTSegE = 1 << 4,
+    CTSegF = 1 << 5,
+    CTSegG1 = 1 << 6,
+    CTSegG2 = 1 << 7,
+    CTSegH = 1 << 8,
+    CTSegI = 1 << 9,
+    CTSegJ = 1 << 10,
+    CTSegK = 1 << 11,
+    CTSegL = 1 << 12,
+    CTSegM = 1 << 13,
+};
+
+static unsigned int CTSegmentMaskForCharacter(unichar ch) {
+    switch (ch) {
+        case '0': return CTSegA | CTSegB | CTSegC | CTSegD | CTSegE | CTSegF;
+        case '1': return CTSegB | CTSegC;
+        case '2': return CTSegA | CTSegB | CTSegG1 | CTSegG2 | CTSegE | CTSegD;
+        case '3': return CTSegA | CTSegB | CTSegC | CTSegD | CTSegG1 | CTSegG2;
+        case '4': return CTSegF | CTSegG1 | CTSegG2 | CTSegB | CTSegC;
+        case '5': return CTSegA | CTSegF | CTSegG1 | CTSegG2 | CTSegC | CTSegD;
+        case '6': return CTSegA | CTSegF | CTSegE | CTSegD | CTSegC | CTSegG1 | CTSegG2;
+        case '7': return CTSegA | CTSegB | CTSegC;
+        case '8': return CTSegA | CTSegB | CTSegC | CTSegD | CTSegE | CTSegF | CTSegG1 | CTSegG2;
+        case '9': return CTSegA | CTSegB | CTSegC | CTSegD | CTSegF | CTSegG1 | CTSegG2;
+        case 'A': return CTSegA | CTSegB | CTSegC | CTSegE | CTSegF | CTSegG1 | CTSegG2;
+        case 'B': return CTSegF | CTSegE | CTSegD | CTSegC | CTSegG1 | CTSegG2;
+        case 'C': return CTSegA | CTSegF | CTSegE | CTSegD;
+        case 'D': return CTSegB | CTSegC | CTSegD | CTSegE | CTSegG1 | CTSegG2;
+        case 'E': return CTSegA | CTSegF | CTSegE | CTSegD | CTSegG1 | CTSegG2;
+        case 'F': return CTSegA | CTSegF | CTSegE | CTSegG1 | CTSegG2;
+        case 'G': return CTSegA | CTSegF | CTSegE | CTSegD | CTSegC | CTSegG1;
+        case 'H': return CTSegB | CTSegC | CTSegE | CTSegF | CTSegG1 | CTSegG2;
+        case 'I': return CTSegI | CTSegL;
+        case 'J': return CTSegB | CTSegC | CTSegD | CTSegE;
+        case 'K': return CTSegF | CTSegE | CTSegH | CTSegM;
+        case 'L': return CTSegD | CTSegE | CTSegF;
+        case 'M': return CTSegB | CTSegC | CTSegE | CTSegF | CTSegH | CTSegJ;
+        case 'N': return CTSegB | CTSegC | CTSegE | CTSegF | CTSegH | CTSegM;
+        case 'O': return CTSegA | CTSegB | CTSegC | CTSegD | CTSegE | CTSegF;
+        case 'P': return CTSegA | CTSegB | CTSegE | CTSegF | CTSegG1 | CTSegG2;
+        case 'Q': return CTSegA | CTSegB | CTSegC | CTSegD | CTSegE | CTSegF | CTSegM;
+        case 'R': return CTSegA | CTSegB | CTSegE | CTSegF | CTSegG1 | CTSegG2 | CTSegM;
+        case 'S': return CTSegA | CTSegF | CTSegG1 | CTSegG2 | CTSegC | CTSegD;
+        case 'T': return CTSegA | CTSegI | CTSegL;
+        case 'U': return CTSegB | CTSegC | CTSegD | CTSegE | CTSegF;
+        case 'V': return CTSegE | CTSegF | CTSegK | CTSegM;
+        case 'W': return CTSegB | CTSegC | CTSegE | CTSegF | CTSegK | CTSegM;
+        case 'X': return CTSegH | CTSegJ | CTSegK | CTSegM;
+        case 'Y': return CTSegH | CTSegJ | CTSegL;
+        case 'Z': return CTSegA | CTSegB | CTSegG1 | CTSegG2 | CTSegE | CTSegD;
+        case '-': return CTSegG1 | CTSegG2;
+        case '_': return CTSegD;
+        case '+': return CTSegG1 | CTSegG2 | CTSegI | CTSegL;
+        default: return 0;
+    }
+}
+
+static CGFloat CTSegmentBaseAdvance(unichar ch, CGFloat size) {
+    if (ch == ':' || ch == '.' || ch == ',') {
+        return size * 0.32;
+    }
+    if (ch == ' ') {
+        return size * 0.42;
+    }
+    return size * 0.63;
+}
+
+static CGFloat CTSegmentGlyphHeight(CGFloat size) {
+    return size * 0.82;
+}
+
+static CGFloat CTSegmentTextWidth(NSString *text, CGFloat size, CGFloat kern) {
+    CGFloat width = 0.0;
+    for (NSUInteger i = 0; i < text.length; i++) {
+        width += CTSegmentBaseAdvance([text characterAtIndex:i], size);
+        if (i + 1 < text.length) {
+            width += kern;
+        }
+    }
+    return width;
+}
+
+static void CTAddSegment(CGMutablePathRef path,
+                         unsigned int segment,
+                         CGFloat x,
+                         CGFloat y,
+                         CGFloat width,
+                         CGFloat height) {
+    CGFloat x1 = 0.0, x2 = 0.0, y1 = 0.0, y2 = 0.0;
+    switch (segment) {
+        case CTSegA: x1 = 0.15; x2 = 0.85; y1 = y2 = 0.92; break;
+        case CTSegB: x1 = x2 = 0.90; y1 = 0.86; y2 = 0.56; break;
+        case CTSegC: x1 = x2 = 0.90; y1 = 0.44; y2 = 0.14; break;
+        case CTSegD: x1 = 0.15; x2 = 0.85; y1 = y2 = 0.08; break;
+        case CTSegE: x1 = x2 = 0.10; y1 = 0.44; y2 = 0.14; break;
+        case CTSegF: x1 = x2 = 0.10; y1 = 0.86; y2 = 0.56; break;
+        case CTSegG1: x1 = 0.16; x2 = 0.47; y1 = y2 = 0.50; break;
+        case CTSegG2: x1 = 0.53; x2 = 0.84; y1 = y2 = 0.50; break;
+        case CTSegH: x1 = 0.11; y1 = 0.56; x2 = 0.47; y2 = 0.86; break;
+        case CTSegI: x1 = x2 = 0.50; y1 = 0.86; y2 = 0.56; break;
+        case CTSegJ: x1 = 0.89; y1 = 0.56; x2 = 0.53; y2 = 0.86; break;
+        case CTSegK: x1 = 0.11; y1 = 0.44; x2 = 0.47; y2 = 0.14; break;
+        case CTSegL: x1 = x2 = 0.50; y1 = 0.44; y2 = 0.14; break;
+        case CTSegM: x1 = 0.89; y1 = 0.44; x2 = 0.53; y2 = 0.14; break;
+        default: return;
+    }
+    CGPathMoveToPoint(path, NULL, x + x1 * width, y + y1 * height);
+    CGPathAddLineToPoint(path, NULL, x + x2 * width, y + y2 * height);
+}
+
+static void CTAddSegmentGlyph(CGMutablePathRef segments,
+                              CGMutablePathRef dots,
+                              unichar ch,
+                              CGFloat x,
+                              CGFloat y,
+                              CGFloat width,
+                              CGFloat height,
+                              CGFloat dotSize) {
+    if (ch == ':') {
+        CGFloat cx = x + width / 2.0;
+        CGRect upper = CGRectMake(cx - dotSize / 2.0, y + height * 0.70 - dotSize / 2.0,
+                                  dotSize, dotSize);
+        CGRect lower = CGRectMake(cx - dotSize / 2.0, y + height * 0.30 - dotSize / 2.0,
+                                  dotSize, dotSize);
+        CGPathAddEllipseInRect(dots, NULL, upper);
+        CGPathAddEllipseInRect(dots, NULL, lower);
+        return;
+    }
+    if (ch == '.' || ch == ',') {
+        CGRect dot = CGRectMake(x + width / 2.0 - dotSize / 2.0,
+                                y + height * 0.08 - dotSize / 2.0,
+                                dotSize, dotSize);
+        CGPathAddEllipseInRect(dots, NULL, dot);
+        return;
+    }
+
+    unsigned int mask = CTSegmentMaskForCharacter(ch);
+    for (unsigned int segment = CTSegA; segment <= CTSegM; segment <<= 1) {
+        if ((mask & segment) != 0) {
+            CTAddSegment(segments, segment, x, y, width, height);
+        }
+    }
+}
+
+static void CTDrawSegmentTextAtY(NSString *text,
+                                 CGFloat size,
+                                 CGFloat kern,
+                                 NSColor *color,
+                                 CGFloat x,
+                                 CGFloat originY) {
+    if (text.length == 0) {
+        return;
+    }
+
+    CGFloat glyphWidth = size * 0.52;
+    CGFloat glyphHeight = CTSegmentGlyphHeight(size);
+    CGFloat thickness = size * 0.085;
+    CGFloat dotSize = thickness * 1.15;
+    CGMutablePathRef segments = CGPathCreateMutable();
+    CGMutablePathRef dots = CGPathCreateMutable();
+
+    CGFloat cursor = x;
+    for (NSUInteger i = 0; i < text.length; i++) {
+        unichar ch = [text characterAtIndex:i];
+        CGFloat advance = CTSegmentBaseAdvance(ch, size);
+        CGFloat glyphX = cursor + (advance - glyphWidth) / 2.0;
+        CTAddSegmentGlyph(segments, dots, ch, glyphX, originY, glyphWidth, glyphHeight, dotSize);
+        cursor += advance;
+        if (i + 1 < text.length) {
+            cursor += kern;
+        }
+    }
+
+    CGContextRef cg = NSGraphicsContext.currentContext.CGContext;
+    CGContextSaveGState(cg);
+    CGContextSetStrokeColorWithColor(cg, color.CGColor);
+    CGContextSetFillColorWithColor(cg, color.CGColor);
+    CGContextSetLineWidth(cg, thickness);
+    CGContextSetLineCap(cg, kCGLineCapRound);
+    CGContextSetLineJoin(cg, kCGLineJoinRound);
+    CGContextAddPath(cg, segments);
+    CGContextStrokePath(cg);
+    if (!CGPathIsEmpty(dots)) {
+        CGContextAddPath(cg, dots);
+        CGContextFillPath(cg);
+    }
+    CGContextRestoreGState(cg);
+    CGPathRelease(segments);
+    CGPathRelease(dots);
+}
+
 static NSDateFormatter *CTFormatter(NSString *format) {
     NSDateFormatter *formatter = [[NSDateFormatter alloc] init];
     formatter.locale = [NSLocale localeWithLocaleIdentifier:@"en_US_POSIX"];
@@ -131,6 +453,7 @@ static NSDateFormatter *CTFormatter(NSString *format) {
         _weekdayFormatter = CTFormatter(@"EEE");
         _ampmFormatter = CTFormatter(@"a");
         _backgroundColor = [NSColor blackColor];
+        _fontStyle = CTClockFontStyleTerminal;
         _showsDateColumn = YES;
         _showsWeekday = YES;
         _showsSeconds = YES;
@@ -140,6 +463,90 @@ static NSDateFormatter *CTFormatter(NSString *format) {
         _flashColor = nil;
     }
     return self;
+}
+
+- (void)setFontStyle:(CTClockFontStyle)fontStyle {
+    if (_fontStyle == fontStyle) {
+        return;
+    }
+    _fontStyle = fontStyle;
+    [self setNeedsDisplay:YES];
+}
+
+- (NSString *)clockFontName {
+    if (self.fontStyle == CTClockFontStyleHelveticaNeue) {
+        return @"HelveticaNeue-Bold";
+    }
+    return @"Menlo-Bold";
+}
+
+- (CGFloat)fontSizeForRole:(CTTextRole)role {
+    switch (role) {
+        case CTTextRoleTime:
+            if (self.fontStyle == CTClockFontStyleSevenSegment) {
+                return kCTSegmentTimeSize;
+            }
+            return self.fontStyle == CTClockFontStyleHelveticaNeue ? kCTFlipTimeFontSize
+                                                                   : kCTTimeFontSize;
+        case CTTextRoleAmpm:
+            if (self.fontStyle == CTClockFontStyleSevenSegment) {
+                return kCTSegmentAmpmSize;
+            }
+            if (self.fontStyle == CTClockFontStyleHelveticaNeue) {
+                return kCTFlipAmpmFontSize;
+            }
+            return self.fontStyle == CTClockFontStyleLED ? kCTLEDAmpmFontSize : kCTAmpmFontSize;
+        case CTTextRoleLabel:
+            return self.fontStyle == CTClockFontStyleSevenSegment ? kCTSegmentLabelSize
+                                                                   : kCTLabelFontSize;
+    }
+    return kCTTimeFontSize;
+}
+
+- (NSAttributedString *)styledText:(NSString *)string
+                              role:(CTTextRole)role
+                              kern:(CGFloat)kern
+                             color:(NSColor *)color
+                            shadow:(NSShadow *)shadow {
+    return CTText(string, [self clockFontName], [self fontSizeForRole:role],
+                  color, kern, shadow);
+}
+
+- (CTTextMetrics)metricsForText:(NSString *)text role:(CTTextRole)role kern:(CGFloat)kern {
+    if (self.fontStyle == CTClockFontStyleSevenSegment) {
+        CGFloat size = [self fontSizeForRole:role];
+        return (CTTextMetrics){ CTSegmentTextWidth(text, size, kern), CTSegmentGlyphHeight(size) };
+    }
+    NSAttributedString *attributed = [self styledText:text
+                                                role:role
+                                                kern:kern
+                                               color:[NSColor blackColor]
+                                              shadow:nil];
+    return (CTTextMetrics){ attributed.size.width, attributed.size.height };
+}
+
+- (void)drawDisplayText:(NSString *)text
+                   role:(CTTextRole)role
+                   kern:(CGFloat)kern
+                  color:(NSColor *)color
+                 shadow:(NSShadow *)shadow
+                      x:(CGFloat)x
+                bottomY:(CGFloat)bottomY {
+    if (self.fontStyle == CTClockFontStyleSevenSegment) {
+        CTDrawSegmentTextAtY(text, [self fontSizeForRole:role], kern, color, x, bottomY);
+        return;
+    }
+
+    NSAttributedString *attributed = [self styledText:text
+                                                role:role
+                                                kern:kern
+                                               color:color
+                                              shadow:shadow];
+    if (self.fontStyle == CTClockFontStyleLED) {
+        CTDrawLEDTextAtY(attributed, color, x, bottomY);
+    } else {
+        [attributed drawAtPoint:NSMakePoint(x, bottomY)];
+    }
 }
 
 - (void)setShowsDateColumn:(BOOL)showsDateColumn {
@@ -289,26 +696,39 @@ static NSDateFormatter *CTFormatter(NSString *format) {
             CTDrawCenteredAtY(date, dateX, centerY);
             timeX = dateX + date.size.width + kCTDateGap;
         }
-        NSAttributedString *time = CTText([_timeFormatter stringFromDate:now],
-                                         @"Menlo-Bold", kCTTimeFontSize, timeColor, 1.0, glow);
+        NSString *timeText = [_timeFormatter stringFromDate:now];
+        CTTextMetrics timeMetrics = [self metricsForText:timeText role:CTTextRoleTime kern:1.0];
         CGFloat ampmColumn = 0.0;
+        CTTextMetrics ampmMetrics = { 0.0, 0.0 };
         if (self.uses12HourClock) {
-            ampmColumn = CTText(@"AM", @"Menlo-Bold", kCTAmpmFontSize,
-                                timeColor, 0.6, nil).size.width + kCTAmpmGap;
+            ampmMetrics = [self metricsForText:@"AM" role:CTTextRoleAmpm kern:0.6];
+            ampmColumn = ampmMetrics.width + kCTAmpmGap;
             if (!self.ampmAtRight) {
                 timeX += ampmColumn;
             }
         }
-        CTDrawCenteredAtY(time, timeX, centerY);
-        CGFloat cursorX = timeX + time.size.width;
+        [self drawDisplayText:timeText
+                         role:CTTextRoleTime
+                         kern:1.0
+                        color:timeColor
+                       shadow:glow
+                            x:timeX
+                      bottomY:centerY - timeMetrics.height / 2.0];
+        CGFloat cursorX = timeX + timeMetrics.width;
 
         if (self.uses12HourClock) {
-            NSAttributedString *ampm = CTText([_ampmFormatter stringFromDate:now],
-                                             @"Menlo-Bold", kCTAmpmFontSize, dateColor, 0.6, nil);
+            NSString *ampmText = [_ampmFormatter stringFromDate:now];
+            ampmMetrics = [self metricsForText:ampmText role:CTTextRoleAmpm kern:0.6];
             CGFloat ampmX = self.ampmAtRight ? cursorX + kCTAmpmGap : timeX - ampmColumn;
             // 贴在时间文字框的左上 / 右上角，像上标一样浮在大字号上方。
-            CGFloat ampmY = centerY + time.size.height / 2.0 - ampm.size.height;
-            [ampm drawAtPoint:NSMakePoint(ampmX, ampmY)];
+            CGFloat ampmY = centerY + timeMetrics.height / 2.0 - ampmMetrics.height;
+            [self drawDisplayText:ampmText
+                             role:CTTextRoleAmpm
+                             kern:0.6
+                            color:dateColor
+                           shadow:nil
+                                x:ampmX
+                          bottomY:ampmY];
             if (self.ampmAtRight) {
                 cursorX += ampmColumn;
             }
@@ -322,8 +742,16 @@ static NSDateFormatter *CTFormatter(NSString *format) {
             cursorX += weekday.size.width;
         }
 
-        NSAttributedString *label = CTText(zone.label, @"Menlo-Bold", kCTLabelFontSize, labelColor, 2.0, nil);
-        CTDrawCenteredAtY(label, cursorX + kCTLabelGap, centerY);
+        CTTextMetrics labelMetrics = [self metricsForText:zone.label
+                                                     role:CTTextRoleLabel
+                                                     kern:2.0];
+        [self drawDisplayText:zone.label
+                         role:CTTextRoleLabel
+                         kern:2.0
+                        color:labelColor
+                       shadow:nil
+                            x:cursorX + kCTLabelGap
+                      bottomY:centerY - labelMetrics.height / 2.0];
     }
 
     if (zones.count == 0) {
@@ -363,13 +791,14 @@ static NSDateFormatter *CTFormatter(NSString *format) {
         dateWidth = CTText([_dateFormatter stringFromDate:now],
                            @"Menlo-Regular", kCTDateFontSize, [NSColor blackColor], 0.6, nil).size.width;
     }
-    CGFloat timeWidth = CTText(self.showsSeconds ? @"00:00:00" : @"00:00",
-                               @"Menlo-Bold", kCTTimeFontSize,
-                               [NSColor blackColor], 1.0, nil).size.width;
+    CGFloat timeWidth = [self metricsForText:(self.showsSeconds ? @"00:00:00" : @"00:00")
+                                        role:CTTextRoleTime
+                                        kern:1.0].width;
     CGFloat ampmColumn = 0.0;
     if (self.uses12HourClock) {
-        ampmColumn = CTText(@"AM", @"Menlo-Bold", kCTAmpmFontSize,
-                            [NSColor blackColor], 0.6, nil).size.width + kCTAmpmGap;
+        ampmColumn = [self metricsForText:@"AM"
+                                     role:CTTextRoleAmpm
+                                     kern:0.6].width + kCTAmpmGap;
     }
     CGFloat weekdayWidth = 0.0;
     if (self.showsWeekday) {
@@ -379,8 +808,7 @@ static NSDateFormatter *CTFormatter(NSString *format) {
 
     CGFloat maxLabelWidth = 0.0;
     for (CTZone *zone in zones) {
-        CGFloat width = CTText(zone.label, @"Menlo-Bold", kCTLabelFontSize,
-                               [NSColor blackColor], 2.0, nil).size.width;
+        CGFloat width = [self metricsForText:zone.label role:CTTextRoleLabel kern:2.0].width;
         maxLabelWidth = MAX(maxLabelWidth, width);
     }
     if (zones.count == 0) {

@@ -18,6 +18,7 @@ static NSString *const kCTWindowOpacityKey = @"CTWindowOpacity";
 static NSString *const kCTShowsDateColumnKey = @"CTShowsDateColumn";
 static NSString *const kCTShowsWeekdayKey = @"CTShowsWeekday";
 static NSString *const kCTShowsSecondsKey = @"CTShowsSeconds";
+static NSString *const kCTFontStyleKey = @"CTFontStyle";
 static NSString *const kCTUses12HourClockKey = @"CTUses12HourClock";
 static NSString *const kCTAmpmAtRightKey = @"CTAmpmAtRight";
 static NSString *const kCTFlashDisabledKey = @"CTFlashDisabled";
@@ -159,6 +160,9 @@ static BOOL CTLaunchAtLoginSetEnabled(BOOL enabled, NSError **error) {
 - (BOOL)savedShowsSeconds;
 - (void)applyShowsSeconds:(BOOL)showsSeconds persist:(BOOL)persist;
 - (void)setSecondsFromMenu:(NSMenuItem *)sender;
+- (CTClockFontStyle)savedFontStyle;
+- (void)applyFontStyle:(CTClockFontStyle)fontStyle persist:(BOOL)persist;
+- (void)setFontStyleFromMenu:(NSMenuItem *)sender;
 - (BOOL)savedUses12HourClock;
 - (void)applyUses12HourClock:(BOOL)uses12HourClock persist:(BOOL)persist;
 - (void)setClockFormatFromMenu:(NSMenuItem *)sender;
@@ -213,6 +217,7 @@ static BOOL CTLaunchAtLoginSetEnabled(BOOL enabled, NSError **error) {
     self.clockView.showsSeconds = [self savedShowsSeconds];
     self.clockView.uses12HourClock = [self savedUses12HourClock];
     self.clockView.ampmAtRight = [self savedAmpmAtRight];
+    self.clockView.fontStyle = [self savedFontStyle];
     self.flashEnabled = [self savedFlashEnabled];
     self.flashMinutes = [self savedFlashMinutes];
     self.flashPulseCount = [self savedFlashPulseCount];
@@ -431,6 +436,21 @@ static BOOL CTLaunchAtLoginSetEnabled(BOOL enabled, NSError **error) {
     seconds.submenu = secondsMenu;
     [menu addItem:seconds];
 
+    NSMenuItem *fontStyle = [[NSMenuItem alloc] initWithTitle:@"Set Font Style"
+                                                       action:nil
+                                                keyEquivalent:@""];
+    NSMenu *fontStyleMenu = [[NSMenu alloc] initWithTitle:@"Set Font Style"];
+    NSArray<NSString *> *fontStyleTitles = @[@"Default", @"Helvetica Neue", @"LED", @"7-Segment"];
+    for (NSUInteger index = 0; index < fontStyleTitles.count; index++) {
+        NSMenuItem *item = [fontStyleMenu addItemWithTitle:fontStyleTitles[index]
+                                                    action:@selector(setFontStyleFromMenu:)
+                                             keyEquivalent:@""];
+        item.target = self;
+        item.tag = (NSInteger)index;
+    }
+    fontStyle.submenu = fontStyleMenu;
+    [menu addItem:fontStyle];
+
     NSMenuItem *clockFormat = [[NSMenuItem alloc] initWithTitle:@"Set Clock Format"
                                                          action:nil
                                                   keyEquivalent:@""];
@@ -570,6 +590,9 @@ static BOOL CTLaunchAtLoginSetEnabled(BOOL enabled, NSError **error) {
     } else if (item.action == @selector(setSecondsFromMenu:)) {
         BOOL visible = self.clockView.showsSeconds;
         item.state = (visible == (item.tag != 0)) ? NSControlStateValueOn : NSControlStateValueOff;
+    } else if (item.action == @selector(setFontStyleFromMenu:)) {
+        item.state = ((NSInteger)self.clockView.fontStyle == item.tag)
+                         ? NSControlStateValueOn : NSControlStateValueOff;
     } else if (item.action == @selector(setClockFormatFromMenu:)) {
         BOOL twelveHour = self.clockView.uses12HourClock;
         item.state = (twelveHour == (item.tag != 0)) ? NSControlStateValueOn : NSControlStateValueOff;
@@ -776,6 +799,39 @@ static BOOL CTLaunchAtLoginSetEnabled(BOOL enabled, NSError **error) {
 
 - (void)setSecondsFromMenu:(NSMenuItem *)sender {
     [self applyShowsSeconds:(sender.tag != 0) persist:YES];
+}
+
+#pragma mark - 文字字型
+
+- (CTClockFontStyle)savedFontStyle {
+    id stored = [[NSUserDefaults standardUserDefaults] objectForKey:kCTFontStyleKey];
+    if (![stored isKindOfClass:[NSNumber class]]) {
+        return CTClockFontStyleTerminal;
+    }
+    NSInteger value = [stored integerValue];
+    if (value < CTClockFontStyleTerminal || value > CTClockFontStyleSevenSegment) {
+        return CTClockFontStyleTerminal;
+    }
+    return (CTClockFontStyle)value;
+}
+
+- (void)applyFontStyle:(CTClockFontStyle)fontStyle persist:(BOOL)persist {
+    self.clockView.fontStyle = fontStyle;
+    [self applyPreferredWindowSize];
+    [self.clockView setNeedsDisplay:YES];
+
+    if (persist) {
+        NSUserDefaults *defaults = [NSUserDefaults standardUserDefaults];
+        if (fontStyle == CTClockFontStyleTerminal) {
+            [defaults removeObjectForKey:kCTFontStyleKey];
+        } else {
+            [defaults setInteger:fontStyle forKey:kCTFontStyleKey];
+        }
+    }
+}
+
+- (void)setFontStyleFromMenu:(NSMenuItem *)sender {
+    [self applyFontStyle:(CTClockFontStyle)sender.tag persist:YES];
 }
 
 #pragma mark - 12 小时制
@@ -1317,6 +1373,7 @@ static BOOL CTLaunchAtLoginSetEnabled(BOOL enabled, NSError **error) {
     self.clockView.showsSeconds = [self savedShowsSeconds];
     self.clockView.uses12HourClock = [self savedUses12HourClock];
     self.clockView.ampmAtRight = [self savedAmpmAtRight];
+    self.clockView.fontStyle = [self savedFontStyle];
     self.clockView.flashing = self.renderFlashing;
     self.clockView.flashColor = [self savedFlashColor];
     self.configPath = CTResolveConfigPath();

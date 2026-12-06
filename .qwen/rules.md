@@ -6,7 +6,7 @@
 
 - 纯原生程序：Objective-C + AppKit / CoreGraphics，单可执行文件；不使用任何第三方框架、库或运行时（登录项使用系统 `ServiceManagement`）。
 - 严格控制 CPU、内存与发布体积：定时器显示秒时按整秒对齐、隐藏秒时按整分对齐；无后台线程、无网络、无字体资源。
-- 发布包约 236 KB（二进制约 104 KB + 图标约 112 KB，`-Oz` 编译；图标经 pngcrush 无损重压），RSS 约 27–30 MB / footprint 约 27–30 MB；显示秒时空闲 CPU 约 0.3%–0.4%，隐藏秒时按分钟刷新约 0.0%，窗口不可见时 0.0%；启动到窗口上屏约 220 ms。
+- 发布包约 252 KB（二进制约 121 KB + 图标约 112 KB，`-Oz` 编译；图标经 pngcrush 无损重压），RSS 约 27–30 MB / footprint 约 27–30 MB；显示秒时空闲 CPU 约 0.3%–0.4%，隐藏秒时按分钟刷新约 0.0%，窗口不可见时 0.0%；启动到窗口上屏约 220 ms。
 - 使用 Xcode 命令行工具构建，打包为 `build/CurrentTime.app`，ad-hoc 签名，可安装到 `/Applications`。
 
 ## 2. 主窗口
@@ -111,3 +111,10 @@
 - 体积优化：编译由 `-O2` 改为 `-Oz`，可执行文件 120 → 104 KB；`make icon` 在生成 iconset 后用 Xcode 自带 `pngcrush -brute` 无损重压，并回填 icns 内部被 `iconutil` 重新编码变大的 PNG 块，图标 247 → 112 KB、发布包 384 → 236 KB。
 - 无损校验：10 个图标尺寸、`sips` 解码结果与主窗口/About 离屏渲染均逐像素一致；`make test` 全过。
 - 复测：显示秒空闲 CPU 约 0.3%–0.4%，隐藏秒 0.0%（窗口不可见 0.0%）；RSS / footprint 约 27–30 MB，无回退。
+
+## 16. 变更记录（2026-12-06）
+
+- 新增右键菜单 `Set Font Style`：`Default` / `Helvetica Neue` / `LED` / `7-Segment`，作用于时间、AM/PM 与时区标签；日期与周几保持 Menlo。
+- `Default` 沿用 Menlo 22pt；`Helvetica Neue` 用 `HelveticaNeue-Bold` 24pt（Fliqlo 风格方形数字，AM/PM 9.5pt）；`LED` 把 Menlo 字形栅格化成点阵后逐点绘制（AM/PM 10pt）；`7-Segment` 为自绘七段/十四段数码管（数字七段、字母十四段，时间 24pt、标签 15pt、AM/PM 10pt），三者都不引入任何字体文件。
+- 状态写 `NSUserDefaults`（`CTFontStyle`：0 默认 / 1 Helvetica Neue / 2 LED / 3 7-Segment），选 `Default` 时清除；切换后按新字型重新收窄/加宽并保持居中。24 小时+秒下 Default 与 LED 为 355pt，Helvetica Neue 约 347–349pt，7-Segment 356pt。
+- 验证：临时 ObjC 自检确认四个菜单项 tag/勾选与持久化正确、越界值回落默认；四种字型离屏渲染经 Vision OCR 均能识别时间；LED 单帧约 6.2 ms、Default/Helvetica 约 1.8 ms，1 Hz 刷新下开销可忽略。

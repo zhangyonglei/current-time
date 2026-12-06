@@ -4,7 +4,17 @@ NS_ASSUME_NONNULL_BEGIN
 
 @class CTZone;
 
+typedef NS_ENUM(NSInteger, CTClockFontStyle) {
+    CTClockFontStyleTerminal = 0,
+    CTClockFontStyleHelveticaNeue = 1,
+    CTClockFontStyleLED = 2,
+    CTClockFontStyleSevenSegment = 3,
+};
+
 @interface CTClockView : NSView
+
+/// 时间、AM/PM 与时区标签的字型，默认跟随终端等宽字体；赋值后立即重绘。
+@property (nonatomic) CTClockFontStyle fontStyle;
 
 /// 时区列表；赋值后立即重绘。
 @property (nonatomic, copy) NSArray<CTZone *> *zones;
