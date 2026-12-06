@@ -25,12 +25,15 @@ static NSString *const kCTFlashMinutesKey = @"CTFlashMinutes";
 static NSString *const kCTFlashIntervalKey = @"CTFlashIntervalMinutes";
 static NSString *const kCTFlashIntervalStartKey = @"CTFlashIntervalStart";
 static NSString *const kCTFlashColorKey = @"CTFlashColor";
+static NSString *const kCTFlashPulseCountKey = @"CTFlashPulseCount";
 static const CGFloat kCTMinWindowOpacity = 0.3;
 
 /// 默认在 15/25/30/45/55/60 分刻度提醒；60 与 0 同义。
 static const NSInteger kCTDefaultFlashMinutes[] = {15, 25, 30, 45, 55, 0};
 static const NSTimeInterval kCTFlashPulseDuration = 0.14;
-static const NSInteger kCTFlashPulseCount = 3;
+static const NSInteger kCTDefaultFlashPulseCount = 3;
+static const NSInteger kCTMinFlashPulseCount = 1;
+static const NSInteger kCTMaxFlashPulseCount = 10;
 
 /// 主窗口：右键在窗口任意位置（含标题栏）弹出快捷菜单。
 @interface CTClockWindow : NSWindow
@@ -131,6 +134,7 @@ static BOOL CTLaunchAtLoginSetEnabled(BOOL enabled, NSError **error) {
 @property (nonatomic, strong) NSDate *lastFlashDate;
 @property (nonatomic, strong) NSDate *flashIntervalStart;
 @property (nonatomic) NSInteger flashIntervalMinutes;
+@property (nonatomic) NSInteger flashPulseCount;
 @property (nonatomic) BOOL flashEnabled;
 @property (nonatomic) NSInteger flashTogglesRemaining;
 @property (nonatomic) BOOL renderFlashing;
@@ -176,6 +180,9 @@ static BOOL CTLaunchAtLoginSetEnabled(BOOL enabled, NSError **error) {
 - (void)setFlashIntervalFromMenu:(NSMenuItem *)sender;
 - (void)rescheduleIntervalTimer;
 - (void)handleIntervalTimer:(NSTimer *)timer;
+- (NSInteger)savedFlashPulseCount;
+- (void)applyFlashPulseCount:(NSInteger)count persist:(BOOL)persist;
+- (void)setFlashPulseCountFromMenu:(NSMenuItem *)sender;
 - (NSColor *)savedFlashColor;
 - (void)applyFlashColor:(NSColor *)color persist:(BOOL)persist;
 - (void)resetFlashColor:(id)sender;
@@ -208,6 +215,7 @@ static BOOL CTLaunchAtLoginSetEnabled(BOOL enabled, NSError **error) {
     self.clockView.ampmAtRight = [self savedAmpmAtRight];
     self.flashEnabled = [self savedFlashEnabled];
     self.flashMinutes = [self savedFlashMinutes];
+    self.flashPulseCount = [self savedFlashPulseCount];
     self.flashIntervalMinutes = [self savedFlashInterval];
     self.flashIntervalStart = [self savedFlashIntervalStart];
     if (self.flashIntervalMinutes > 0) {
@@ -467,6 +475,21 @@ static BOOL CTLaunchAtLoginSetEnabled(BOOL enabled, NSError **error) {
     enableFlash.target = self;
     [flashMenu addItem:[NSMenuItem separatorItem]];
 
+    NSMenuItem *flashCount = [[NSMenuItem alloc] initWithTitle:@"Set Flash Count"
+                                                        action:nil
+                                                 keyEquivalent:@""];
+    NSMenu *flashCountMenu = [[NSMenu alloc] initWithTitle:@"Set Flash Count"];
+    for (NSInteger count = kCTMinFlashPulseCount; count <= kCTMaxFlashPulseCount; count++) {
+        NSString *title = count == 1 ? @"1 Time" : [NSString stringWithFormat:@"%ld Times", (long)count];
+        NSMenuItem *item = [flashCountMenu addItemWithTitle:title
+                                                     action:@selector(setFlashPulseCountFromMenu:)
+                                              keyEquivalent:@""];
+        item.target = self;
+        item.tag = count;
+    }
+    flashCount.submenu = flashCountMenu;
+    [flashMenu addItem:flashCount];
+
     NSMenuItem *intervalMode = [[NSMenuItem alloc] initWithTitle:@"Set Interval"
                                                           action:nil
                                                    keyEquivalent:@""];
@@ -562,6 +585,8 @@ static BOOL CTLaunchAtLoginSetEnabled(BOOL enabled, NSError **error) {
                          ? NSControlStateValueOn : NSControlStateValueOff;
     } else if (item.action == @selector(setFlashIntervalFromMenu:)) {
         item.state = (item.tag == self.flashIntervalMinutes) ? NSControlStateValueOn : NSControlStateValueOff;
+    } else if (item.action == @selector(setFlashPulseCountFromMenu:)) {
+        item.state = (item.tag == self.flashPulseCount) ? NSControlStateValueOn : NSControlStateValueOff;
     } else if (item.action == @selector(resetFlashColor:)) {
         item.state = self.clockView.flashColor == nil ? NSControlStateValueOn : NSControlStateValueOff;
     } else if (item.action == @selector(toggleLaunchAtLogin:)) {
@@ -910,6 +935,31 @@ static BOOL CTLaunchAtLoginSetEnabled(BOOL enabled, NSError **error) {
     [self persistFlashMinutes];
 }
 
+- (NSInteger)savedFlashPulseCount {
+    id stored = [[NSUserDefaults standardUserDefaults] objectForKey:kCTFlashPulseCountKey];
+    if (![stored isKindOfClass:[NSNumber class]]) {
+        return kCTDefaultFlashPulseCount;
+    }
+    return MIN(kCTMaxFlashPulseCount, MAX(kCTMinFlashPulseCount, [stored integerValue]));
+}
+
+- (void)applyFlashPulseCount:(NSInteger)count persist:(BOOL)persist {
+    self.flashPulseCount = MIN(kCTMaxFlashPulseCount, MAX(kCTMinFlashPulseCount, count));
+
+    if (persist) {
+        NSUserDefaults *defaults = [NSUserDefaults standardUserDefaults];
+        if (self.flashPulseCount == kCTDefaultFlashPulseCount) {
+            [defaults removeObjectForKey:kCTFlashPulseCountKey];
+        } else {
+            [defaults setInteger:self.flashPulseCount forKey:kCTFlashPulseCountKey];
+        }
+    }
+}
+
+- (void)setFlashPulseCountFromMenu:(NSMenuItem *)sender {
+    [self applyFlashPulseCount:sender.tag persist:YES];
+}
+
 - (NSInteger)savedFlashInterval {
     id stored = [[NSUserDefaults standardUserDefaults] objectForKey:kCTFlashIntervalKey];
     if (![stored isKindOfClass:[NSNumber class]]) {
@@ -1092,7 +1142,7 @@ static BOOL CTLaunchAtLoginSetEnabled(BOOL enabled, NSError **error) {
 
 - (void)startFlashSequence {
     [self.flashTimer invalidate];
-    self.flashTogglesRemaining = kCTFlashPulseCount * 2 - 1;
+    self.flashTogglesRemaining = self.flashPulseCount * 2 - 1;
     self.clockView.flashing = YES;
     [self scheduleFlashTimerAfter:kCTFlashPulseDuration];
 }
