@@ -92,6 +92,7 @@ xcrun --sdk macosx clang \
     "$ROOT/src/CTClockView.m" \
     "$ROOT/src/CTAboutView.m" \
     -framework Cocoa \
+    -framework ServiceManagement \
     -o "$APP/Contents/MacOS/CurrentTime"
 
 strip -x "$APP/Contents/MacOS/CurrentTime"

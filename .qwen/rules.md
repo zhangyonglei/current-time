@@ -4,7 +4,7 @@
 
 ## 1. 技术约束
 
-- 纯原生程序：Objective-C + AppKit / CoreGraphics，单可执行文件；不使用任何第三方框架、库或运行时。
+- 纯原生程序：Objective-C + AppKit / CoreGraphics，单可执行文件；不使用任何第三方框架、库或运行时（登录项使用系统 `ServiceManagement`）。
 - 严格控制 CPU、内存与发布体积：定时器按整秒对齐，1 Hz 重绘；无后台线程、无网络、无字体资源。
 - 发布包约 348 KB（二进制约 86 KB + 图标 247 KB），常驻内存约 44 MB，空闲 CPU 约 0.1%–0.5%。
 - 使用 Xcode 命令行工具构建，打包为 `build/CurrentTime.app`，ad-hoc 签名，可安装到 `/Applications`。
@@ -12,7 +12,8 @@
 ## 2. 主窗口
 
 - 标题 `Current Time`；窗口背景默认纯黑 `#000000`，可经右键菜单改色；不可手动缩放；始终置顶（`NSFloatingWindowLevel`，layer 3）；应用失活时仍保持可见。
-- 右键菜单：窗口任意位置（含标题栏）右键弹出 `About Current Time`、`Set Window Background`、`Set Window Opacity`、`Set Date Column`、`Set Weekday Column` 与 `Set Seconds`；背景子菜单含 `Default Black` 与 `Choose Color…`（系统 `NSColorPanel`），透明度子菜单含 100%、90% … 30% 预设档位，日期列子菜单含 `Show Date` / `Hide Date`，周几列子菜单含 `Show Weekday` / `Hide Weekday`，秒子菜单含 `Show Seconds` / `Hide Seconds`，当前选项均带勾选标记。
+- 右键菜单：窗口任意位置（含标题栏）右键弹出 `About Current Time`、`Set Window Background`、`Set Window Opacity`、`Set Date Column`、`Set Weekday Column`、`Set Seconds` 与 `Launch at Login`；背景子菜单含 `Default Black` 与 `Choose Color…`（系统 `NSColorPanel`），透明度子菜单含 100%、90% … 30% 预设档位，日期列子菜单含 `Show Date` / `Hide Date`，周几列子菜单含 `Show Weekday` / `Hide Weekday`，秒子菜单含 `Show Seconds` / `Hide Seconds`，当前选项均带勾选标记。
+- `Launch at Login` 为单项开关：勾选经 `SMAppService.mainAppService` 注册登录项，再次点击移除；`Enabled` 或 `RequiresApproval` 均显示勾选，注册后若需用户确认则打开「系统设置 > 通用 > 登录项」；注册/移除失败弹 `NSAlert`，不做静默处理。macOS 13 以下不添加该项。
 - 背景色写入 `NSUserDefaults`（`CTWindowBackgroundColor`，sRGB 四分量），启动时恢复；`Default Black` 清除该项。
 - 窗口透明度经 `NSWindow.alphaValue` 应用，范围 0.3–1.0；值写入 `NSUserDefaults`（`CTWindowOpacity`），启动时恢复，选 100% 时清除该项。
 - 日期列默认显示，可经右键菜单隐藏；隐藏时时间列接管日期列位置、页眉只保留 `::`（`TIMEZONE MATRIX` 文案隐藏）、窗口宽度按内容收窄（默认三者全开 355 → 隐藏日期 258pt → 再隐藏周几 224pt → 再隐藏秒 193pt）并保持中心。状态写入 `NSUserDefaults`（`CTShowsDateColumn`），选 `Show Date` 时清除该项。
@@ -84,3 +85,8 @@
 - 整体排版收紧：页边距 24/18 → 18/14pt，行高 30 → 27pt，页眉高 22 → 20pt、间距 10 → 7pt，底边 8 → 6pt；日期偏移 36 → 28pt，日期/周几/标签间距 26/13/18 → 16/10/14pt。
 - 字号下调：时间 24 → 22pt，日期与周几 14 → 12.5pt，时区标签 15.5 → 14pt，序号 9.5 → 9pt；辉光半径 7 → 6pt，角标 14 → 12pt。默认 4 时区窗口 416×196 → 355×169pt。
 - 新增右键菜单 `Set Seconds`：`Show Seconds` / `Hide Seconds` 切换 `HH:mm:ss` 与 `HH:mm`，隐藏时窗口收窄约 29pt 并保持居中；状态持久化到 `NSUserDefaults`（`CTShowsSeconds`），默认显示、选 `Show Seconds` 时清除该项。刷新频率仍为 1 Hz。
+
+## 12. 变更记录（2026-12-06）
+
+- 新增右键菜单 `Launch at Login`：经系统 `ServiceManagement` 的 `SMAppService` 注册/移除登录项，勾选状态跟随系统（`Enabled` / `RequiresApproval`）；需确认时打开登录项设置，失败弹窗提示。
+- 构建链接 `ServiceManagement` 系统框架（仍无第三方依赖）；macOS 13 以下隐藏该菜单项。

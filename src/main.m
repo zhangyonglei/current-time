@@ -1,4 +1,5 @@
 #import <Cocoa/Cocoa.h>
+#import <ServiceManagement/ServiceManagement.h>
 #import <math.h>
 #import <stdlib.h>
 
@@ -87,6 +88,26 @@ static NSString *CTResolveConfigPath(void) {
     return path;
 }
 
+/// 登录项（macOS 13+ 的 SMAppService；更早系统没有该能力）。
+static BOOL CTLaunchAtLoginIsEnabled(void) {
+    if (@available(macOS 13.0, *)) {
+        SMAppServiceStatus status = SMAppService.mainAppService.status;
+        return status == SMAppServiceStatusEnabled || status == SMAppServiceStatusRequiresApproval;
+    }
+    return NO;
+}
+
+static BOOL CTLaunchAtLoginSetEnabled(BOOL enabled, NSError **error) {
+    if (@available(macOS 13.0, *)) {
+        SMAppService *service = SMAppService.mainAppService;
+        if (enabled) {
+            return [service registerAndReturnError:error];
+        }
+        return [service unregisterAndReturnError:error];
+    }
+    return NO;
+}
+
 @interface CTAppDelegate : NSObject <NSApplicationDelegate>
 @property (nonatomic, strong) NSWindow *window;
 @property (nonatomic, strong) CTClockView *clockView;
@@ -113,6 +134,7 @@ static NSString *CTResolveConfigPath(void) {
 - (BOOL)savedShowsSeconds;
 - (void)applyShowsSeconds:(BOOL)showsSeconds persist:(BOOL)persist;
 - (void)setSecondsFromMenu:(NSMenuItem *)sender;
+- (void)toggleLaunchAtLogin:(NSMenuItem *)sender;
 - (void)showAbout:(id)sender;
 - (void)resetWindowBackground:(id)sender;
 - (void)chooseWindowBackgroundColor:(id)sender;
@@ -327,6 +349,13 @@ static NSString *CTResolveConfigPath(void) {
     seconds.submenu = secondsMenu;
     [menu addItem:seconds];
 
+    if (@available(macOS 13.0, *)) {
+        NSMenuItem *launchAtLogin = [menu addItemWithTitle:@"Launch at Login"
+                                                    action:@selector(toggleLaunchAtLogin:)
+                                             keyEquivalent:@""];
+        launchAtLogin.target = self;
+    }
+
     return menu;
 }
 
@@ -345,6 +374,8 @@ static NSString *CTResolveConfigPath(void) {
     } else if (item.action == @selector(setSecondsFromMenu:)) {
         BOOL visible = self.clockView.showsSeconds;
         item.state = (visible == (item.tag != 0)) ? NSControlStateValueOn : NSControlStateValueOff;
+    } else if (item.action == @selector(toggleLaunchAtLogin:)) {
+        item.state = CTLaunchAtLoginIsEnabled() ? NSControlStateValueOn : NSControlStateValueOff;
     }
     return YES;
 }
@@ -524,6 +555,32 @@ static NSString *CTResolveConfigPath(void) {
 
 - (void)setSecondsFromMenu:(NSMenuItem *)sender {
     [self applyShowsSeconds:(sender.tag != 0) persist:YES];
+}
+
+#pragma mark - 开机自启
+
+- (void)toggleLaunchAtLogin:(NSMenuItem *)sender {
+    (void)sender;
+    if (@available(macOS 13.0, *)) {
+        BOOL enable = !CTLaunchAtLoginIsEnabled();
+        NSError *error = nil;
+        if (!CTLaunchAtLoginSetEnabled(enable, &error)) {
+            NSAlert *alert = [[NSAlert alloc] init];
+            alert.alertStyle = NSAlertStyleWarning;
+            alert.messageText = @"Unable to Update Launch at Login";
+            alert.informativeText = error.localizedDescription ?: @"The login item could not be changed.";
+            [alert runModal];
+            return;
+        }
+
+        if (enable && SMAppService.mainAppService.status == SMAppServiceStatusRequiresApproval) {
+            NSURL *url = [NSURL URLWithString:
+                          @"x-apple.systempreferences:com.apple.LoginItems-Settings.extension"];
+            if (url != nil) {
+                [[NSWorkspace sharedWorkspace] openURL:url];
+            }
+        }
+    }
 }
 
 - (void)showAbout:(id)sender {
