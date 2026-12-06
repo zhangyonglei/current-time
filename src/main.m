@@ -22,6 +22,9 @@ static NSString *const kCTUses12HourClockKey = @"CTUses12HourClock";
 static NSString *const kCTAmpmAtRightKey = @"CTAmpmAtRight";
 static NSString *const kCTFlashDisabledKey = @"CTFlashDisabled";
 static NSString *const kCTFlashMinutesKey = @"CTFlashMinutes";
+static NSString *const kCTFlashIntervalKey = @"CTFlashIntervalMinutes";
+static NSString *const kCTFlashIntervalStartKey = @"CTFlashIntervalStart";
+static NSString *const kCTFlashColorKey = @"CTFlashColor";
 static const CGFloat kCTMinWindowOpacity = 0.3;
 
 /// 默认在 15/25/30/45/55/60 分刻度提醒；60 与 0 同义。
@@ -123,8 +126,11 @@ static BOOL CTLaunchAtLoginSetEnabled(BOOL enabled, NSError **error) {
 @property (nonatomic, strong) NSWindow *aboutWindow;
 @property (nonatomic, strong) NSTimer *tickTimer;
 @property (nonatomic, strong) NSTimer *flashTimer;
+@property (nonatomic, strong) NSTimer *intervalTimer;
 @property (nonatomic, strong) NSMutableSet<NSNumber *> *flashMinutes;
 @property (nonatomic, strong) NSDate *lastFlashDate;
+@property (nonatomic, strong) NSDate *flashIntervalStart;
+@property (nonatomic) NSInteger flashIntervalMinutes;
 @property (nonatomic) BOOL flashEnabled;
 @property (nonatomic) NSInteger flashTogglesRemaining;
 @property (nonatomic) BOOL renderFlashing;
@@ -164,6 +170,17 @@ static BOOL CTLaunchAtLoginSetEnabled(BOOL enabled, NSError **error) {
 - (void)selectAllFlashMinutes:(NSMenuItem *)sender;
 - (void)clearAllFlashMinutes:(NSMenuItem *)sender;
 - (void)persistFlashMinutes;
+- (NSInteger)savedFlashInterval;
+- (NSDate *)savedFlashIntervalStart;
+- (void)applyFlashInterval:(NSInteger)minutes persist:(BOOL)persist;
+- (void)setFlashIntervalFromMenu:(NSMenuItem *)sender;
+- (void)rescheduleIntervalTimer;
+- (void)handleIntervalTimer:(NSTimer *)timer;
+- (NSColor *)savedFlashColor;
+- (void)applyFlashColor:(NSColor *)color persist:(BOOL)persist;
+- (void)resetFlashColor:(id)sender;
+- (void)chooseFlashColor:(id)sender;
+- (void)flashColorChanged:(NSColorPanel *)panel;
 - (void)maybeStartFlashForDate:(NSDate *)date;
 - (void)startFlashSequence;
 - (void)scheduleFlashTimerAfter:(NSTimeInterval)interval;
@@ -191,10 +208,18 @@ static BOOL CTLaunchAtLoginSetEnabled(BOOL enabled, NSError **error) {
     self.clockView.ampmAtRight = [self savedAmpmAtRight];
     self.flashEnabled = [self savedFlashEnabled];
     self.flashMinutes = [self savedFlashMinutes];
+    self.flashIntervalMinutes = [self savedFlashInterval];
+    self.flashIntervalStart = [self savedFlashIntervalStart];
+    if (self.flashIntervalMinutes > 0) {
+        // 间隔模式与具体时刻互斥，启动时以间隔配置为准。
+        [self.flashMinutes removeAllObjects];
+    }
+    self.clockView.flashColor = [self savedFlashColor];
     self.configPath = CTResolveConfigPath();
     [self reloadZonesForce:YES];
     [self.window center];
     [self scheduleNextTick];
+    [self rescheduleIntervalTimer];
 }
 
 - (BOOL)applicationShouldTerminateAfterLastWindowClosed:(NSApplication *)sender {
@@ -441,6 +466,27 @@ static BOOL CTLaunchAtLoginSetEnabled(BOOL enabled, NSError **error) {
                                             keyEquivalent:@""];
     enableFlash.target = self;
     [flashMenu addItem:[NSMenuItem separatorItem]];
+
+    NSMenuItem *intervalMode = [[NSMenuItem alloc] initWithTitle:@"Set Interval"
+                                                          action:nil
+                                                   keyEquivalent:@""];
+    NSMenu *intervalMenu = [[NSMenu alloc] initWithTitle:@"Set Interval"];
+    NSMenuItem *intervalOff = [intervalMenu addItemWithTitle:@"Off"
+                                                      action:@selector(setFlashIntervalFromMenu:)
+                                               keyEquivalent:@""];
+    intervalOff.target = self;
+    intervalOff.tag = 0;
+    for (NSInteger minutes = 10; minutes <= 120; minutes += 10) {
+        NSMenuItem *item = [intervalMenu addItemWithTitle:[NSString stringWithFormat:@"%ld Minutes", (long)minutes]
+                                                   action:@selector(setFlashIntervalFromMenu:)
+                                            keyEquivalent:@""];
+        item.target = self;
+        item.tag = minutes;
+    }
+    intervalMode.submenu = intervalMenu;
+    [flashMenu addItem:intervalMode];
+    [flashMenu addItem:[NSMenuItem separatorItem]];
+
     for (NSInteger minute = 5; minute <= 60; minute += 5) {
         NSMenuItem *item = [flashMenu addItemWithTitle:[NSString stringWithFormat:@"%02ld", (long)minute]
                                                 action:@selector(toggleFlashMinute:)
@@ -457,6 +503,22 @@ static BOOL CTLaunchAtLoginSetEnabled(BOOL enabled, NSError **error) {
                                                 action:@selector(clearAllFlashMinutes:)
                                          keyEquivalent:@""];
     clearAll.target = self;
+    [flashMenu addItem:[NSMenuItem separatorItem]];
+
+    NSMenuItem *flashColor = [[NSMenuItem alloc] initWithTitle:@"Set Flash Color"
+                                                        action:nil
+                                                 keyEquivalent:@""];
+    NSMenu *flashColorMenu = [[NSMenu alloc] initWithTitle:@"Set Flash Color"];
+    NSMenuItem *defaultFlashColor = [flashColorMenu addItemWithTitle:@"Default"
+                                                              action:@selector(resetFlashColor:)
+                                                       keyEquivalent:@""];
+    defaultFlashColor.target = self;
+    NSMenuItem *chooseFlashColor = [flashColorMenu addItemWithTitle:@"Choose Color…"
+                                                             action:@selector(chooseFlashColor:)
+                                                      keyEquivalent:@""];
+    chooseFlashColor.target = self;
+    flashColor.submenu = flashColorMenu;
+    [flashMenu addItem:flashColor];
     backgroundFlash.submenu = flashMenu;
     [menu addItem:backgroundFlash];
 
@@ -498,6 +560,10 @@ static BOOL CTLaunchAtLoginSetEnabled(BOOL enabled, NSError **error) {
     } else if (item.action == @selector(toggleFlashMinute:)) {
         item.state = [self.flashMinutes containsObject:@(item.tag % 60)]
                          ? NSControlStateValueOn : NSControlStateValueOff;
+    } else if (item.action == @selector(setFlashIntervalFromMenu:)) {
+        item.state = (item.tag == self.flashIntervalMinutes) ? NSControlStateValueOn : NSControlStateValueOff;
+    } else if (item.action == @selector(resetFlashColor:)) {
+        item.state = self.clockView.flashColor == nil ? NSControlStateValueOn : NSControlStateValueOff;
     } else if (item.action == @selector(toggleLaunchAtLogin:)) {
         item.state = CTLaunchAtLoginIsEnabled() ? NSControlStateValueOn : NSControlStateValueOff;
     }
@@ -783,6 +849,14 @@ static BOOL CTLaunchAtLoginSetEnabled(BOOL enabled, NSError **error) {
 - (void)applyFlashEnabled:(BOOL)enabled persist:(BOOL)persist {
     self.flashEnabled = enabled;
 
+    if (enabled) {
+        [self rescheduleIntervalTimer];
+    } else {
+        [self.intervalTimer invalidate];
+        self.intervalTimer = nil;
+        [self stopFlashSequence];
+    }
+
     if (persist) {
         NSUserDefaults *defaults = [NSUserDefaults standardUserDefaults];
         if (enabled) {
@@ -801,6 +875,8 @@ static BOOL CTLaunchAtLoginSetEnabled(BOOL enabled, NSError **error) {
 - (void)applyFlashMinute:(NSInteger)minute enabled:(BOOL)enabled persist:(BOOL)persist {
     minute %= 60;
     if (enabled) {
+        // 具体时刻与间隔模式互斥：任一刻度生效即关掉间隔。
+        [self applyFlashInterval:0 persist:persist];
         [self.flashMinutes addObject:@(minute)];
     } else {
         [self.flashMinutes removeObject:@(minute)];
@@ -820,6 +896,7 @@ static BOOL CTLaunchAtLoginSetEnabled(BOOL enabled, NSError **error) {
 
 - (void)selectAllFlashMinutes:(NSMenuItem *)sender {
     (void)sender;
+    [self applyFlashInterval:0 persist:YES];
     [self.flashMinutes removeAllObjects];
     for (NSInteger minute = 5; minute <= 60; minute += 5) {
         [self.flashMinutes addObject:@(minute % 60)];
@@ -833,8 +910,171 @@ static BOOL CTLaunchAtLoginSetEnabled(BOOL enabled, NSError **error) {
     [self persistFlashMinutes];
 }
 
+- (NSInteger)savedFlashInterval {
+    id stored = [[NSUserDefaults standardUserDefaults] objectForKey:kCTFlashIntervalKey];
+    if (![stored isKindOfClass:[NSNumber class]]) {
+        return 0;
+    }
+    NSInteger minutes = [stored integerValue];
+    if (minutes < 10 || minutes > 120) {
+        return 0;
+    }
+    return (minutes / 10) * 10;
+}
+
+- (NSDate *)savedFlashIntervalStart {
+    id stored = [[NSUserDefaults standardUserDefaults] objectForKey:kCTFlashIntervalStartKey];
+    if (![stored isKindOfClass:[NSNumber class]]) {
+        return nil;
+    }
+    NSTimeInterval seconds = [stored doubleValue];
+    return seconds > 0 ? [NSDate dateWithTimeIntervalSince1970:seconds] : nil;
+}
+
+- (void)applyFlashInterval:(NSInteger)minutes persist:(BOOL)persist {
+    if (minutes > 0) {
+        minutes = MIN(120, MAX(10, (minutes / 10) * 10));
+        self.flashIntervalMinutes = minutes;
+        // 间隔从设置这一刻起算。
+        self.flashIntervalStart = [NSDate date];
+        [self.flashMinutes removeAllObjects];
+        [self rescheduleIntervalTimer];
+    } else {
+        self.flashIntervalMinutes = 0;
+        self.flashIntervalStart = nil;
+        [self.intervalTimer invalidate];
+        self.intervalTimer = nil;
+    }
+
+    if (persist) {
+        NSUserDefaults *defaults = [NSUserDefaults standardUserDefaults];
+        if (minutes > 0) {
+            [defaults setInteger:minutes forKey:kCTFlashIntervalKey];
+            [defaults setDouble:self.flashIntervalStart.timeIntervalSince1970
+                         forKey:kCTFlashIntervalStartKey];
+            [self persistFlashMinutes];
+        } else {
+            [defaults removeObjectForKey:kCTFlashIntervalKey];
+            [defaults removeObjectForKey:kCTFlashIntervalStartKey];
+        }
+    }
+}
+
+- (void)setFlashIntervalFromMenu:(NSMenuItem *)sender {
+    [self applyFlashInterval:sender.tag persist:YES];
+}
+
+- (void)rescheduleIntervalTimer {
+    [self.intervalTimer invalidate];
+    self.intervalTimer = nil;
+
+    if (!self.flashEnabled || self.flashIntervalMinutes <= 0) {
+        return;
+    }
+    if (self.flashIntervalStart == nil) {
+        self.flashIntervalStart = [NSDate date];
+    }
+
+    NSTimeInterval interval = (NSTimeInterval)self.flashIntervalMinutes * 60.0;
+    NSTimeInterval elapsed = [[NSDate date] timeIntervalSinceDate:self.flashIntervalStart];
+    NSTimeInterval delay;
+    if (elapsed < 0.0) {
+        delay = -elapsed;
+    } else {
+        delay = interval - fmod(elapsed, interval);
+        // 距边界太近（含定时器略早触发）时顺延一整轮，避免连续两次闪烁。
+        if (delay < 0.5) {
+            delay += interval;
+        }
+    }
+
+    NSTimer *timer = [[NSTimer alloc] initWithFireDate:[NSDate dateWithTimeIntervalSinceNow:delay]
+                                              interval:0
+                                                target:self
+                                              selector:@selector(handleIntervalTimer:)
+                                              userInfo:nil
+                                               repeats:NO];
+    timer.tolerance = 0.05;
+    [[NSRunLoop mainRunLoop] addTimer:timer forMode:NSRunLoopCommonModes];
+    self.intervalTimer = timer;
+}
+
+- (void)handleIntervalTimer:(NSTimer *)timer {
+    (void)timer;
+    self.intervalTimer = nil;
+    if (self.flashIntervalMinutes <= 0 || !self.flashEnabled) {
+        return;
+    }
+    if ((self.window.occlusionState & NSWindowOcclusionStateVisible) != 0) {
+        [self startFlashSequence];
+    }
+    [self rescheduleIntervalTimer];
+}
+
+- (NSColor *)savedFlashColor {
+    NSArray<NSNumber *> *components = [[NSUserDefaults standardUserDefaults] arrayForKey:kCTFlashColorKey];
+    if (components.count != 4) {
+        return nil;
+    }
+    return [NSColor colorWithSRGBRed:components[0].doubleValue
+                               green:components[1].doubleValue
+                                blue:components[2].doubleValue
+                               alpha:1.0];
+}
+
+- (void)applyFlashColor:(NSColor *)color persist:(BOOL)persist {
+    NSColor *srgb = [color colorUsingColorSpace:[NSColorSpace sRGBColorSpace]];
+    if (srgb != nil) {
+        srgb = [srgb colorWithAlphaComponent:1.0];
+    }
+    self.clockView.flashColor = srgb;
+
+    if (persist) {
+        NSUserDefaults *defaults = [NSUserDefaults standardUserDefaults];
+        if (srgb == nil) {
+            [defaults removeObjectForKey:kCTFlashColorKey];
+        } else {
+            [defaults setObject:@[@(srgb.redComponent), @(srgb.greenComponent),
+                                  @(srgb.blueComponent), @(srgb.alphaComponent)]
+                         forKey:kCTFlashColorKey];
+        }
+    }
+}
+
+- (void)resetFlashColor:(id)sender {
+    (void)sender;
+    [[NSColorPanel sharedColorPanel] orderOut:nil];
+    [self applyFlashColor:nil persist:YES];
+}
+
+- (void)chooseFlashColor:(id)sender {
+    (void)sender;
+    NSColorPanel *panel = [NSColorPanel sharedColorPanel];
+    panel.showsAlpha = NO;
+    panel.continuous = YES;
+    panel.target = nil;
+    panel.action = NULL;
+    panel.color = self.clockView.flashColor ?: [CTClockView defaultFlashColor];
+    panel.target = self;
+    panel.action = @selector(flashColorChanged:);
+    [panel makeKeyAndOrderFront:nil];
+    if (@available(macOS 14.0, *)) {
+        [NSApp activate];
+    } else {
+        [NSApp activateIgnoringOtherApps:YES];
+    }
+}
+
+- (void)flashColorChanged:(NSColorPanel *)panel {
+    if (!panel.isVisible) {
+        return;
+    }
+    [self applyFlashColor:panel.color persist:YES];
+}
+
 - (void)maybeStartFlashForDate:(NSDate *)date {
-    if (!self.flashEnabled || self.flashMinutes.count == 0 || self.flashTimer != nil) {
+    if (!self.flashEnabled || self.flashIntervalMinutes > 0 ||
+        self.flashMinutes.count == 0 || self.flashTimer != nil) {
         return;
     }
     if (self.lastFlashDate != nil && [date timeIntervalSinceDate:self.lastFlashDate] < 60.0) {
@@ -1028,6 +1268,7 @@ static BOOL CTLaunchAtLoginSetEnabled(BOOL enabled, NSError **error) {
     self.clockView.uses12HourClock = [self savedUses12HourClock];
     self.clockView.ampmAtRight = [self savedAmpmAtRight];
     self.clockView.flashing = self.renderFlashing;
+    self.clockView.flashColor = [self savedFlashColor];
     self.configPath = CTResolveConfigPath();
     [self reloadZonesForce:YES];
 

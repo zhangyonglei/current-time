@@ -70,12 +70,10 @@ static NSColor *CTReadableColor(NSColor *color, CGFloat backgroundLuminance, CGF
     return darken ? [NSColor blackColor] : [NSColor whiteColor];
 }
 
-/// 闪烁帧的背景：深色底闪成荧光绿，浅色底闪成纯黑；文字沿用同一套自适应对比度。
-static NSColor *CTFlashBackgroundColor(NSColor *base) {
-    return CTRelativeLuminance(base) > 0.179 ? [NSColor blackColor]
-                                             : CTColor(0.84, 1.00, 0.25, 1.0);
+/// 默认闪烁背景：柔和的暗绿，比纯黑/荧光绿反相更不刺眼；文字沿用同一套自适应对比度。
+static NSColor *CTDefaultFlashBackgroundColor(void) {
+    return CTColor(0.30, 0.45, 0.20, 1.0);
 }
-
 static NSAttributedString *CTText(NSString *text,
                                   NSString *fontName,
                                   CGFloat size,
@@ -139,6 +137,7 @@ static NSDateFormatter *CTFormatter(NSString *format) {
         _uses12HourClock = NO;
         _ampmAtRight = NO;
         _flashing = NO;
+        _flashColor = nil;
     }
     return self;
 }
@@ -193,6 +192,11 @@ static NSDateFormatter *CTFormatter(NSString *format) {
     [self setNeedsDisplay:YES];
 }
 
+- (void)setFlashColor:(NSColor *)flashColor {
+    _flashColor = [flashColor colorUsingColorSpace:[NSColorSpace sRGBColorSpace]];
+    [self setNeedsDisplay:YES];
+}
+
 - (NSString *)timeFormatString {
     if (self.uses12HourClock) {
         return self.showsSeconds ? @"hh:mm:ss" : @"hh:mm";
@@ -210,7 +214,7 @@ static NSDateFormatter *CTFormatter(NSString *format) {
 
     NSColor *background = self.backgroundColor ?: [NSColor blackColor];
     if (self.flashing) {
-        background = CTFlashBackgroundColor(background);
+        background = self.flashColor ?: CTDefaultFlashBackgroundColor();
     }
     CGFloat backgroundLuminance = CTRelativeLuminance(background);
     CTFillRect(bounds, background);
@@ -336,6 +340,10 @@ static NSDateFormatter *CTFormatter(NSString *format) {
 + (BOOL)isLightBackgroundColor:(NSColor *)color {
     // WCAG 的黑白分界亮度：高于此值改用深色文字/浅色窗口外观。
     return CTRelativeLuminance(color) > 0.179;
+}
+
++ (NSColor *)defaultFlashColor {
+    return CTDefaultFlashBackgroundColor();
 }
 
 - (NSSize)preferredContentSize {

@@ -30,8 +30,14 @@ NS_ASSUME_NONNULL_BEGIN
 /// 提醒闪烁帧：YES 时整窗反相配色，默认 NO；赋值后立即重绘。
 @property (nonatomic) BOOL flashing;
 
+/// 自定义闪烁背景色；nil 时使用柔和的默认色。赋值后立即重绘。
+@property (nonatomic, strong, nullable) NSColor *flashColor;
+
 /// 背景亮度高于 WCAG 分界（0.179）时，窗口改用浅色外观与深色文字。
 + (BOOL)isLightBackgroundColor:(NSColor *)color;
+
+/// 默认闪烁背景色（柔和暗绿）。
++ (NSColor *)defaultFlashColor;
 
 /// 依据当前时区标签与字体计算出的紧凑窗口内容尺寸。
 - (NSSize)preferredContentSize;

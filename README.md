@@ -13,7 +13,7 @@
 | 需求 | 实现 |
 | --- | --- |
 | 不使用框架，原生程序 | 仅链接系统 Cocoa / ServiceManagement，单文件可执行程序 |
-| 控制 CPU / MEM / 体积 | 显示秒时 1 Hz 对齐重绘，隐藏秒时按分钟刷新；无后台线程；发布包约 368 KB |
+| 控制 CPU / MEM / 体积 | 显示秒时 1 Hz 对齐重绘，隐藏秒时按分钟刷新；无后台线程；发布包约 384 KB |
 | 窗口标题 | `Current Time` |
 | 窗口背景 | 默认纯黑 `#000000`；右键菜单可换色并在下次启动恢复 |
 | 窗口透明度 | 右键菜单 `Set Window Opacity` 可选 100%–30%；写入 `NSUserDefaults`，下次启动恢复 |
@@ -22,7 +22,7 @@
 | 秒显示 | 默认显示秒（`HH:mm:ss`）；右键菜单 `Set Seconds` 可 `Show Seconds` / `Hide Seconds`，隐藏后改为 `HH:mm`、按分钟刷新、LIVE 常亮，页眉显示 `SYNC 60s`，窗口按内容收窄并持久化 |
 | 12/24 小时制 | 默认 24 小时制；右键菜单 `Set Clock Format` 可切换 `24-Hour` / `12-Hour`，12 小时制显示 `hh:mm(:ss)` + AM/PM |
 | AM/PM 位置 | 12 小时制下默认贴在时间左上角；右键菜单 `Set AM/PM Position` 可切到 `Top Right` 右上角，24 小时制下该项置灰 |
-| 背景闪烁提醒 | 默认在每小时 15/25/30/45/55/60 分刻度让窗口背景连闪 3 次；右键菜单 `Set Background Flash` 可整体开关，并按 5 分钟刻度勾选具体时刻 |
+| 背景闪烁提醒 | 默认在每小时 15/25/30/45/55/60 分刻度闪烁；也可切换为「从设置时刻起算、每 10–120 分钟一次」的间隔模式（10 分钟递增，两种模式互斥）；右键菜单可总开关、设置间隔、逐项勾选时刻及自定义闪烁背景色（默认柔和暗绿） |
 | 开机自启 | 右键菜单 `Launch at Login` 勾选即加入登录项（macOS 13+ 的 `SMAppService`），再次点击移除；状态由系统登录项维护 |
 | 窗口行为 | 始终置顶（floating level）；宽度按内容自适应，左右留白对称，行距紧凑 |
 | 右键菜单 | 窗口任意位置（含标题栏）右键：`About Current Time` / `Set Window Background` / `Set Window Opacity` / `Set Date Column` / `Set Weekday Column` / `Set Seconds` / `Set Clock Format` / `Set AM/PM Position` / `Set Background Flash` / `Launch at Login` |
@@ -84,7 +84,7 @@ PST  = America/Los_Angeles
 
 在 Apple Silicon / macOS 27 上实测：
 
-- 发布包 **368 KB**，其中可执行文件 **104 KB**、图标 **247 KB**（`-O2` + `-Wl,-dead_strip` + `strip -x`，无字体资源）
+- 发布包 **384 KB**，其中可执行文件 **120 KB**、图标 **247 KB**（`-O2` + `-Wl,-dead_strip` + `strip -x`，无字体资源）
 - 常驻内存：RSS 约 **22–33 MB**（隐藏秒时更低），physical footprint 约 **35 MB**（AppKit 基线，含共享框架）
 - 空闲 CPU：显示秒时约 **0.6%–0.8%**（1 Hz 整窗刷新，每次约 7 ms）；隐藏秒时改为每分钟对齐刷新，平均 **≈0.0%**，仅整分时有一次短峰值
 - 窗口被完全遮挡、最小化或隐藏时暂停刷新，CPU 降至 **0.0%**，恢复可见后立即重绘并继续
@@ -112,7 +112,7 @@ tools/
 ## 说明
 
 - 主窗口只显示各时区时间；作者、版权、编译时间与版本号都在 `About Current Time`（⌘W 或 Esc 关闭）。
-- 右键窗口任意位置（含标题栏）可打开 `About Current Time`、`Set Window Background`、`Set Window Opacity`、`Set Date Column`、`Set Weekday Column`、`Set Seconds`、`Set Clock Format`、`Set AM/PM Position`、`Set Background Flash` 或 `Launch at Login`；背景子菜单可选 `Default Black` 或 `Choose Color…` 调出系统取色器，透明度子菜单可选 100%、90% … 30%，日期列子菜单可选 `Show Date` / `Hide Date`，周几列子菜单可选 `Show Weekday` / `Hide Weekday`，秒子菜单可选 `Show Seconds` / `Hide Seconds`，时钟格式子菜单可选 `24-Hour` / `12-Hour`，AM/PM 位置子菜单可选 `Top Left` / `Top Right`，闪烁子菜单可开关 `Enable Flash` 并按 `05`–`60` 的 5 分钟刻度勾选提醒时刻（含 `Select All` / `Clear All`）。
+- 右键窗口任意位置（含标题栏）可打开 `About Current Time`、`Set Window Background`、`Set Window Opacity`、`Set Date Column`、`Set Weekday Column`、`Set Seconds`、`Set Clock Format`、`Set AM/PM Position`、`Set Background Flash` 或 `Launch at Login`；背景子菜单可选 `Default Black` 或 `Choose Color…` 调出系统取色器，透明度子菜单可选 100%、90% … 30%，日期列子菜单可选 `Show Date` / `Hide Date`，周几列子菜单可选 `Show Weekday` / `Hide Weekday`，秒子菜单可选 `Show Seconds` / `Hide Seconds`，时钟格式子菜单可选 `24-Hour` / `12-Hour`，AM/PM 位置子菜单可选 `Top Left` / `Top Right`，闪烁子菜单可开关 `Enable Flash`、用 `Set Interval` 选择 `Off` / `10`–`120 Minutes`、按 `05`–`60` 的 5 分钟刻度勾选提醒时刻（含 `Select All` / `Clear All`），并用 `Set Flash Color` 选 `Default` 或 `Choose Color…`。
 - 背景色写入 `NSUserDefaults`（`CTWindowBackgroundColor`），重启后自动恢复；`Default Black` 清除该项。
 - 透明度写入 `NSUserDefaults`（`CTWindowOpacity`，0.3–1.0），重启后自动恢复；选择 100% 时清除该项，菜单中当前档位带勾选标记。
 - 日期列默认显示，可隐藏；隐藏时时间列接管日期列位置、页眉只保留 `::`（`TIMEZONE MATRIX` 文案隐藏）、窗口按内容收窄并保持居中。状态写入 `NSUserDefaults`（`CTShowsDateColumn`），选择 `Show Date` 时清除该项。
@@ -120,7 +120,9 @@ tools/
 - 秒默认显示（`HH:mm:ss`），可独立隐藏；隐藏后时间改为 `HH:mm`，按整分对齐刷新（`LIVE` 常亮、页眉 `SYNC 60s`），窗口收窄约 22pt 并保持居中。状态写入 `NSUserDefaults`（`CTShowsSeconds`），选择 `Show Seconds` 时清除该项。
 - 时钟默认 24 小时制；切换到 12 小时制后时间改为 `hh:mm(:ss)`，小号 `AM` / `PM` 贴在时间的左上角（默认）或右上角。状态写入 `NSUserDefaults`（`CTUses12HourClock`），切回 `24-Hour` 时清除该项。
 - AM/PM 位置默认左上角；选择 `Top Right` 后写入 `NSUserDefaults`（`CTAmpmAtRight`），选择 `Top Left` 时清除该项。24 小时制下 AM/PM 不显示，该子菜单的两项置灰。
-- 背景闪烁默认开启，在每小时 `15 / 25 / 30 / 45 / 55 / 60` 分（`60` 与 `00` 同义）让整窗背景闪 3 次：深色背景下闪成荧光绿、浅色背景下闪成纯黑，单帧 0.14s、总时长约 0.84s；只在整分到点触发，窗口不可见时不计、恢复后不补闪，也不影响秒/分的刷新节奏。具体时刻按 5 分钟刻度勾选，组合写入 `NSUserDefaults`（`CTFlashMinutes`，与默认组合相同时清除该项）；关闭总开关时写入 `CTFlashDisabled`。
+- 背景闪烁默认开启，两种互斥模式：① 具体时刻——每小时 `15 / 25 / 30 / 45 / 55 / 60` 分（`60` 与 `00` 同义）触发；② 时间间隔——从右键设置那一刻起算，每 `10–120` 分钟（10 分钟递增）触发一次，重启后按原起算时刻续算。触发时整窗背景闪 3 次，单帧 0.14s、总时长约 0.84s；窗口不可见时不计，也不影响秒/分的刷新节奏。
+- 闪烁默认使用柔和的暗绿底色（不再全屏反相成纯黑/荧光绿），文字按该背景自适应对比度；`Set Flash Color` 里 `Choose Color…` 可自定义切换背景，选 `Default` 恢复柔和默认色。自定义色写入 `NSUserDefaults`（`CTFlashColor`）。
+- 具体时刻组合写入 `NSUserDefaults`（`CTFlashMinutes`，与默认组合相同时清除该项）；间隔模式写入 `CTFlashIntervalMinutes` 与起算时刻 `CTFlashIntervalStart`。开启间隔会自动清空具体时刻，勾选任一刻度或 `Select All` 会自动关闭间隔（`Off`）；关闭总开关写入 `CTFlashDisabled`。
 - 复现闪烁帧可执行 `CurrentTime --render out.png --render-flash`（供自检/截图，正常启动时忽略该参数）。
 - 开机自启为右键菜单 `Launch at Login` 单项开关：勾选后经 `SMAppService` 注册为登录项，再次点击移除；若系统要求确认，会打开「系统设置 > 通用 > 登录项」。状态跟随系统（启用或被要求确认时显示勾选），macOS 13 以下不显示该项。
 - 文字、扫描线、角标按背景相对亮度自动调整明暗（时间/日期/标签对比度目标 ≥ 4.5:1），浅色底关闭辉光；标题栏外观同步在深色/浅色间切换。
