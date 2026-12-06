@@ -476,7 +476,7 @@ static BOOL CTLaunchAtLoginSetEnabled(BOOL enabled, NSError **error) {
                                                keyEquivalent:@""];
     intervalOff.target = self;
     intervalOff.tag = 0;
-    for (NSInteger minutes = 10; minutes <= 120; minutes += 10) {
+    for (NSInteger minutes = 5; minutes <= 120; minutes += 5) {
         NSMenuItem *item = [intervalMenu addItemWithTitle:[NSString stringWithFormat:@"%ld Minutes", (long)minutes]
                                                    action:@selector(setFlashIntervalFromMenu:)
                                             keyEquivalent:@""];
@@ -916,10 +916,10 @@ static BOOL CTLaunchAtLoginSetEnabled(BOOL enabled, NSError **error) {
         return 0;
     }
     NSInteger minutes = [stored integerValue];
-    if (minutes < 10 || minutes > 120) {
+    if (minutes < 5 || minutes > 120) {
         return 0;
     }
-    return (minutes / 10) * 10;
+    return (minutes / 5) * 5;
 }
 
 - (NSDate *)savedFlashIntervalStart {
@@ -933,7 +933,7 @@ static BOOL CTLaunchAtLoginSetEnabled(BOOL enabled, NSError **error) {
 
 - (void)applyFlashInterval:(NSInteger)minutes persist:(BOOL)persist {
     if (minutes > 0) {
-        minutes = MIN(120, MAX(10, (minutes / 10) * 10));
+        minutes = MIN(120, MAX(5, (minutes / 5) * 5));
         self.flashIntervalMinutes = minutes;
         // 间隔从设置这一刻起算。
         self.flashIntervalStart = [NSDate date];
