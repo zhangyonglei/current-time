@@ -2,19 +2,19 @@
 #import "CTZones.h"
 
 // 配色：纯黑底 + 荧光黄绿主色 + 琥珀色强调
-static const CGFloat kCTPadX = 24.0;
-static const CGFloat kCTPadY = 18.0;
-static const CGFloat kCTHeaderHeight = 22.0;
-static const CGFloat kCTHeaderGap = 10.0;
-static const CGFloat kCTRowHeight = 30.0;
-static const CGFloat kCTBottomInset = 8.0;
-static const CGFloat kCTDateOffset = 36.0;
-static const CGFloat kCTDateGap = 26.0;
-static const CGFloat kCTWeekdayGap = 13.0;
-static const CGFloat kCTLabelGap = 18.0;
-static const CGFloat kCTTimeFontSize = 24.0;
-static const CGFloat kCTDateFontSize = 14.0;
-static const CGFloat kCTLabelFontSize = 15.5;
+static const CGFloat kCTPadX = 18.0;
+static const CGFloat kCTPadY = 14.0;
+static const CGFloat kCTHeaderHeight = 20.0;
+static const CGFloat kCTHeaderGap = 7.0;
+static const CGFloat kCTRowHeight = 27.0;
+static const CGFloat kCTBottomInset = 6.0;
+static const CGFloat kCTDateOffset = 28.0;
+static const CGFloat kCTDateGap = 16.0;
+static const CGFloat kCTWeekdayGap = 10.0;
+static const CGFloat kCTLabelGap = 14.0;
+static const CGFloat kCTTimeFontSize = 22.0;
+static const CGFloat kCTDateFontSize = 12.5;
+static const CGFloat kCTLabelFontSize = 14.0;
 
 static NSColor *CTColor(CGFloat r, CGFloat g, CGFloat b, CGFloat a) {
     return [NSColor colorWithSRGBRed:r green:g blue:b alpha:a];
@@ -125,6 +125,7 @@ static NSDateFormatter *CTFormatter(NSString *format) {
         _backgroundColor = [NSColor blackColor];
         _showsDateColumn = YES;
         _showsWeekday = YES;
+        _showsSeconds = YES;
     }
     return self;
 }
@@ -142,6 +143,15 @@ static NSDateFormatter *CTFormatter(NSString *format) {
         return;
     }
     _showsWeekday = showsWeekday;
+    [self setNeedsDisplay:YES];
+}
+
+- (void)setShowsSeconds:(BOOL)showsSeconds {
+    if (_showsSeconds == showsSeconds) {
+        return;
+    }
+    _showsSeconds = showsSeconds;
+    _timeFormatter.dateFormat = showsSeconds ? @"HH:mm:ss" : @"HH:mm";
     [self setNeedsDisplay:YES];
 }
 
@@ -199,7 +209,7 @@ static NSDateFormatter *CTFormatter(NSString *format) {
     if (backgroundLuminance < 0.3) {
         glow = [[NSShadow alloc] init];
         glow.shadowColor = [timeColor colorWithAlphaComponent:0.45];
-        glow.shadowBlurRadius = 7.0;
+        glow.shadowBlurRadius = 6.0;
         glow.shadowOffset = NSMakeSize(0.0, 0.0);
     }
 
@@ -213,7 +223,7 @@ static NSDateFormatter *CTFormatter(NSString *format) {
         CGFloat centerY = rowsTop - rowHeight * ((CGFloat)i + 0.5);
 
         NSString *index = [NSString stringWithFormat:@"%02lu", (unsigned long)(i + 1)];
-        CTDrawCenteredAtY(CTText(index, @"Menlo-Regular", 9.5, dimColor, 0.0, nil),
+        CTDrawCenteredAtY(CTText(index, @"Menlo-Regular", 9.0, dimColor, 0.0, nil),
                           NSMinX(content), centerY);
 
         CGFloat dateX = NSMinX(content) + kCTDateOffset;
@@ -273,7 +283,8 @@ static NSDateFormatter *CTFormatter(NSString *format) {
         dateWidth = CTText([_dateFormatter stringFromDate:now],
                            @"Menlo-Regular", kCTDateFontSize, [NSColor blackColor], 0.6, nil).size.width;
     }
-    CGFloat timeWidth = CTText(@"00:00:00", @"Menlo-Bold", kCTTimeFontSize,
+    CGFloat timeWidth = CTText(self.showsSeconds ? @"00:00:00" : @"00:00",
+                               @"Menlo-Bold", kCTTimeFontSize,
                                [NSColor blackColor], 1.0, nil).size.width;
     CGFloat weekdayWidth = 0.0;
     if (self.showsWeekday) {
@@ -314,7 +325,7 @@ static NSDateFormatter *CTFormatter(NSString *format) {
 }
 
 - (void)drawCornerBracketsInRect:(NSRect)rect color:(NSColor *)color {
-    const CGFloat len = 14.0;
+    const CGFloat len = 12.0;
     const CGFloat thickness = 1.0;
 
     // 左下 / 右下 / 左上 / 右上

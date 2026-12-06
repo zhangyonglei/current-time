@@ -16,6 +16,7 @@ static NSString *const kCTBackgroundColorKey = @"CTWindowBackgroundColor";
 static NSString *const kCTWindowOpacityKey = @"CTWindowOpacity";
 static NSString *const kCTShowsDateColumnKey = @"CTShowsDateColumn";
 static NSString *const kCTShowsWeekdayKey = @"CTShowsWeekday";
+static NSString *const kCTShowsSecondsKey = @"CTShowsSeconds";
 static const CGFloat kCTMinWindowOpacity = 0.3;
 
 /// 主窗口：右键在窗口任意位置（含标题栏）弹出快捷菜单。
@@ -109,6 +110,9 @@ static NSString *CTResolveConfigPath(void) {
 - (BOOL)savedShowsWeekday;
 - (void)applyShowsWeekday:(BOOL)showsWeekday persist:(BOOL)persist;
 - (void)setWeekdayFromMenu:(NSMenuItem *)sender;
+- (BOOL)savedShowsSeconds;
+- (void)applyShowsSeconds:(BOOL)showsSeconds persist:(BOOL)persist;
+- (void)setSecondsFromMenu:(NSMenuItem *)sender;
 - (void)showAbout:(id)sender;
 - (void)resetWindowBackground:(id)sender;
 - (void)chooseWindowBackgroundColor:(id)sender;
@@ -124,6 +128,7 @@ static NSString *CTResolveConfigPath(void) {
     [self applyWindowOpacity:[self savedWindowOpacity] persist:NO];
     self.clockView.showsDateColumn = [self savedShowsDateColumn];
     self.clockView.showsWeekday = [self savedShowsWeekday];
+    self.clockView.showsSeconds = [self savedShowsSeconds];
     self.configPath = CTResolveConfigPath();
     [self reloadZonesForce:YES];
     [self.window center];
@@ -305,6 +310,23 @@ static NSString *CTResolveConfigPath(void) {
     weekdayColumn.submenu = weekdayMenu;
     [menu addItem:weekdayColumn];
 
+    NSMenuItem *seconds = [[NSMenuItem alloc] initWithTitle:@"Set Seconds"
+                                                     action:nil
+                                              keyEquivalent:@""];
+    NSMenu *secondsMenu = [[NSMenu alloc] initWithTitle:@"Set Seconds"];
+    NSMenuItem *showSeconds = [secondsMenu addItemWithTitle:@"Show Seconds"
+                                                     action:@selector(setSecondsFromMenu:)
+                                              keyEquivalent:@""];
+    showSeconds.target = self;
+    showSeconds.tag = 1;
+    NSMenuItem *hideSeconds = [secondsMenu addItemWithTitle:@"Hide Seconds"
+                                                     action:@selector(setSecondsFromMenu:)
+                                              keyEquivalent:@""];
+    hideSeconds.target = self;
+    hideSeconds.tag = 0;
+    seconds.submenu = secondsMenu;
+    [menu addItem:seconds];
+
     return menu;
 }
 
@@ -319,6 +341,9 @@ static NSString *CTResolveConfigPath(void) {
         item.state = (visible == (item.tag != 0)) ? NSControlStateValueOn : NSControlStateValueOff;
     } else if (item.action == @selector(setWeekdayFromMenu:)) {
         BOOL visible = self.clockView.showsWeekday;
+        item.state = (visible == (item.tag != 0)) ? NSControlStateValueOn : NSControlStateValueOff;
+    } else if (item.action == @selector(setSecondsFromMenu:)) {
+        BOOL visible = self.clockView.showsSeconds;
         item.state = (visible == (item.tag != 0)) ? NSControlStateValueOn : NSControlStateValueOff;
     }
     return YES;
@@ -475,6 +500,32 @@ static NSString *CTResolveConfigPath(void) {
     [self applyShowsWeekday:(sender.tag != 0) persist:YES];
 }
 
+#pragma mark - 秒显示
+
+- (BOOL)savedShowsSeconds {
+    id stored = [[NSUserDefaults standardUserDefaults] objectForKey:kCTShowsSecondsKey];
+    return [stored isKindOfClass:[NSNumber class]] ? [stored boolValue] : YES;
+}
+
+- (void)applyShowsSeconds:(BOOL)showsSeconds persist:(BOOL)persist {
+    self.clockView.showsSeconds = showsSeconds;
+    [self applyPreferredWindowSize];
+    [self.clockView setNeedsDisplay:YES];
+
+    if (persist) {
+        NSUserDefaults *defaults = [NSUserDefaults standardUserDefaults];
+        if (showsSeconds) {
+            [defaults removeObjectForKey:kCTShowsSecondsKey];
+        } else {
+            [defaults setBool:NO forKey:kCTShowsSecondsKey];
+        }
+    }
+}
+
+- (void)setSecondsFromMenu:(NSMenuItem *)sender {
+    [self applyShowsSeconds:(sender.tag != 0) persist:YES];
+}
+
 - (void)showAbout:(id)sender {
     (void)sender;
     if (self.aboutWindow == nil) {
@@ -564,6 +615,7 @@ static NSString *CTResolveConfigPath(void) {
     self.clockView = [[CTClockView alloc] initWithFrame:NSMakeRect(0, 0, kWindowWidth, kWindowHeight)];
     self.clockView.showsDateColumn = [self savedShowsDateColumn];
     self.clockView.showsWeekday = [self savedShowsWeekday];
+    self.clockView.showsSeconds = [self savedShowsSeconds];
     self.configPath = CTResolveConfigPath();
     [self reloadZonesForce:YES];
 
