@@ -5,23 +5,23 @@
 ## 1. 技术约束
 
 - 纯原生程序：Objective-C + AppKit / CoreGraphics，单可执行文件；不使用任何第三方框架、库或运行时（登录项使用系统 `ServiceManagement`）。
-- 严格控制 CPU、内存与发布体积：定时器按整秒对齐，1 Hz 重绘；无后台线程、无网络、无字体资源。
-- 发布包约 368 KB（二进制约 104 KB + 图标 247 KB），RSS 约 33 MB / footprint 约 35 MB，可见空闲 CPU 约 0.6%–0.8%，窗口不可见时 0.0%；启动到窗口上屏约 220 ms。
+- 严格控制 CPU、内存与发布体积：定时器显示秒时按整秒对齐、隐藏秒时按整分对齐；无后台线程、无网络、无字体资源。
+- 发布包约 368 KB（二进制约 104 KB + 图标 247 KB），RSS 约 22–33 MB / footprint 约 35 MB；显示秒时空闲 CPU 约 0.6%–0.8%，隐藏秒时按分钟刷新约 0.0%，窗口不可见时 0.0%；启动到窗口上屏约 220 ms。
 - 使用 Xcode 命令行工具构建，打包为 `build/CurrentTime.app`，ad-hoc 签名，可安装到 `/Applications`。
 
 ## 2. 主窗口
 
 - 标题 `Current Time`；窗口背景默认纯黑 `#000000`，可经右键菜单改色；不可手动缩放；始终置顶（`NSFloatingWindowLevel`，layer 3）；应用失活时仍保持可见。
-- 刷新跟随窗口可见性：`NSWindowOcclusionState` 不含 visible（完全被遮挡 / 最小化 / 隐藏）时停掉 1 Hz 定时器，`handleTick` 也不再自续；重新可见或回到前台时立即重绘并按整秒续接。
+- 刷新跟随窗口可见性：`NSWindowOcclusionState` 不含 visible（完全被遮挡 / 最小化 / 隐藏）时停掉定时器，`handleTick` 也不再自续；重新可见或回到前台时立即重绘并按当前节奏（秒 / 分）续接。
 - 右键菜单：窗口任意位置（含标题栏）右键弹出 `About Current Time`、`Set Window Background`、`Set Window Opacity`、`Set Date Column`、`Set Weekday Column`、`Set Seconds` 与 `Launch at Login`；背景子菜单含 `Default Black` 与 `Choose Color…`（系统 `NSColorPanel`），透明度子菜单含 100%、90% … 30% 预设档位，日期列子菜单含 `Show Date` / `Hide Date`，周几列子菜单含 `Show Weekday` / `Hide Weekday`，秒子菜单含 `Show Seconds` / `Hide Seconds`，当前选项均带勾选标记。
 - `Launch at Login` 为单项开关：勾选经 `SMAppService.mainAppService` 注册登录项，再次点击移除；`Enabled` 或 `RequiresApproval` 均显示勾选，注册后若需用户确认则打开「系统设置 > 通用 > 登录项」；注册/移除失败弹 `NSAlert`，不做静默处理。macOS 13 以下不添加该项。
 - 背景色写入 `NSUserDefaults`（`CTWindowBackgroundColor`，sRGB 四分量），启动时恢复；`Default Black` 清除该项。
 - 窗口透明度经 `NSWindow.alphaValue` 应用，范围 0.3–1.0；值写入 `NSUserDefaults`（`CTWindowOpacity`），启动时恢复，选 100% 时清除该项。
-- 日期列默认显示，可经右键菜单隐藏；隐藏时时间列接管日期列位置、页眉只保留 `::`（`TIMEZONE MATRIX` 文案隐藏）、窗口宽度按内容收窄（默认三者全开 355 → 隐藏日期 258pt → 再隐藏周几 224pt → 再隐藏秒 193pt）并保持中心。状态写入 `NSUserDefaults`（`CTShowsDateColumn`），选 `Show Date` 时清除该项。
+- 日期列默认显示，可经右键菜单隐藏；隐藏时时间列接管日期列位置、页眉只保留 `::`（`TIMEZONE MATRIX` 文案隐藏）、窗口宽度按内容收窄（默认三者全开 355 → 隐藏日期 258pt → 再隐藏周几 224pt → 再隐藏秒约 200pt）并保持中心。状态写入 `NSUserDefaults`（`CTShowsDateColumn`），选 `Show Date` 时清除该项。
 - 周几列默认显示，位于时间之后、时区标签之前（`Mon` / `Tue` / …，按该行时区的当地星期，`EEE` + `en_US_POSIX`）；与日期列互不联动，可独立经右键菜单隐藏。隐藏时窗口按内容收窄约 33pt 并保持中心。状态写入 `NSUserDefaults`（`CTShowsWeekday`），选 `Show Weekday` 时清除该项。
-- 秒默认显示（`HH:mm:ss`）；可经右键菜单隐藏，隐藏后改为 `HH:mm` 并收窄约 29pt，仍按 1 Hz 刷新以维持 `LIVE` 闪烁。状态写入 `NSUserDefaults`（`CTShowsSeconds`），选 `Show Seconds` 时清除该项。
+- 秒默认显示（`HH:mm:ss`）；可经右键菜单隐藏，隐藏后改为 `HH:mm`、定时器按整分对齐刷新（`LIVE` 圆点常亮、页眉 `SYNC 60s`）并收窄窗口。状态写入 `NSUserDefaults`（`CTShowsSeconds`），选 `Show Seconds` 时清除该项。
 - 对比度自适应：按背景相对亮度（WCAG 分界 0.179）决定加深或提亮；时间/日期/标签目标 ≥ 4.5:1，序号/页眉等次要文字 ≥ 3.5:1；浅色底停用文字辉光、扫描线转深色；窗口 `appearance` 同步 `Aqua` / `DarkAqua`。
-- 页眉：左侧 `:: TIMEZONE MATRIX`（整体右移 12pt，避免与左上角取景框相贴），右侧 `● LIVE / SYNC 1s`；不再显示 `CURRENT TIME`；隐藏日期列时左侧只保留 `::`，`TIMEZONE MATRIX` 文案隐藏。
+- 页眉：左侧 `:: TIMEZONE MATRIX`（整体右移 12pt，避免与左上角取景框相贴），右侧 `● LIVE / SYNC 1s`（隐藏秒时为 `SYNC 60s`）；不再显示 `CURRENT TIME`；隐藏日期列时左侧只保留 `::`，`TIMEZONE MATRIX` 文案隐藏。
 - 每行内容：序号、日期、时间、周几、时区标签。不显示 `UTC±hh:mm` 偏移；不显示作者、Copyright、编译时间、版本号等底部信息。
 - 排版基准：时间 22pt、日期 12.5pt、周几 12.5pt（日期色，位于时间后 10pt）、时区标签 14pt、序号 9pt；行高 27pt，行间只留约 1pt 空隙；页边距 18/14pt，四角取景框 12pt。
 - 尺寸自适应：宽度 = 行内容宽度 + 左右各 18pt 对称留白；高度由时区行数决定（默认 4 行约 355×169pt）。标签变长、时区增减或日期/周几/秒显隐时自动调整，并保持窗口中心位置。
@@ -99,3 +99,9 @@
 - 资源审核实测：可见空闲 CPU 0.6%–0.8%（每次 1 Hz 整窗刷新约 7 ms，与重绘面积无关）；RSS 33 MB / footprint 35 MB；冷启动到窗口上屏约 220 ms（`NSApplication` 初始化 88 ms、窗口构建与上屏 90 ms）。
 - 新增窗口不可见时停表：监听 `NSWindowDidChangeOcclusionStateNotification`，不可见时 invalidate 定时器且 `handleTick` 不再自续，重新可见时立即重绘并续接；实测隐藏时 CPU 0.0%。
 - 尝试过只重绘 LIVE 圆点（`setNeedsDisplayInRect`）以降低 CPU，实测无可测收益（窗口级刷新成本恒定），已回退，仅保留停表优化；启动阶段无低风险可压缩项。
+
+## 14. 变更记录（2026-12-06）
+
+- 隐藏秒时改为按整分对齐刷新：`scheduleNextTick` 依据 `showsSeconds` 取 1 s / 60 s 步长；`Set Seconds` 切换时重排定时器；页眉状态文案同步为 `SYNC 1s` / `SYNC 60s`，隐藏秒时 LIVE 圆点常亮。
+- 实测：隐藏秒可见空闲 CPU 平均 ≈0.0%（整分一次短峰值），RSS 约 22–28 MB；tick 日志确认只在 `13:46:00` 触发一次、无每秒刷新。
+- 窗口宽度随之调整：隐藏秒由 326 → 333pt（`SYNC 60s` 页眉变宽，成为宽度下限）。

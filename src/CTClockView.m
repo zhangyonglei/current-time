@@ -181,13 +181,15 @@ static NSDateFormatter *CTFormatter(NSString *format) {
 
     // 右上状态行
     CGFloat headerCenterY = NSMaxY(content) - 7.0;
-    BOOL blinkOn = ((NSInteger)now.timeIntervalSince1970 % 2) == 0;
+    // 隐藏秒时按分钟刷新，LIVE 圆点常亮；显示秒时按秒闪烁。
+    BOOL blinkOn = !self.showsSeconds || ((NSInteger)now.timeIntervalSince1970 % 2) == 0;
 
     NSString *matrixText = self.showsDateColumn ? @":: TIMEZONE MATRIX" : @"::";
     NSAttributedString *matrix = CTText(matrixText, @"Menlo-Bold", 10.5, dimColor, 2.0, nil);
     CTDrawCenteredAtY(matrix, NSMinX(content) + 12.0, headerCenterY);
 
-    NSAttributedString *sync = CTText(@"SYNC 1s", @"Menlo-Regular", 10.0, dimColor, 1.4, nil);
+    NSString *syncText = self.showsSeconds ? @"SYNC 1s" : @"SYNC 60s";
+    NSAttributedString *sync = CTText(syncText, @"Menlo-Regular", 10.0, dimColor, 1.4, nil);
     CTDrawRightAligned(sync, NSMaxX(content), headerCenterY);
     NSAttributedString *live = CTText(@"LIVE", @"Menlo-Bold", 10.0, labelColor, 1.6, nil);
     CTDrawRightAligned(live, NSMaxX(content) - sync.size.width - 14.0, headerCenterY);
@@ -272,7 +274,8 @@ static NSDateFormatter *CTFormatter(NSString *format) {
     NSArray<CTZone *> *zones = self.zones ?: @[];
 
     NSAttributedString *live = CTText(@"LIVE", @"Menlo-Bold", 10.0, [NSColor blackColor], 1.6, nil);
-    NSAttributedString *sync = CTText(@"SYNC 1s", @"Menlo-Regular", 10.0, [NSColor blackColor], 1.4, nil);
+    NSString *syncText = self.showsSeconds ? @"SYNC 1s" : @"SYNC 60s";
+    NSAttributedString *sync = CTText(syncText, @"Menlo-Regular", 10.0, [NSColor blackColor], 1.4, nil);
     NSString *matrixText = self.showsDateColumn ? @":: TIMEZONE MATRIX" : @"::";
     NSAttributedString *matrix = CTText(matrixText, @"Menlo-Bold", 10.5, [NSColor blackColor], 2.0, nil);
     CGFloat headerWidth = 12.0 + matrix.size.width + 20.0 + 11.0 + live.size.width + 14.0 + sync.size.width;

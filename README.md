@@ -13,13 +13,13 @@
 | 需求 | 实现 |
 | --- | --- |
 | 不使用框架，原生程序 | 仅链接系统 Cocoa / ServiceManagement，单文件可执行程序 |
-| 控制 CPU / MEM / 体积 | 1 Hz 对齐重绘；无后台线程；发布包约 348 KB |
+| 控制 CPU / MEM / 体积 | 显示秒时 1 Hz 对齐重绘，隐藏秒时按分钟刷新；无后台线程；发布包约 368 KB |
 | 窗口标题 | `Current Time` |
 | 窗口背景 | 默认纯黑 `#000000`；右键菜单可换色并在下次启动恢复 |
 | 窗口透明度 | 右键菜单 `Set Window Opacity` 可选 100%–30%；写入 `NSUserDefaults`，下次启动恢复 |
 | 日期列 | 默认显示；右键菜单 `Set Date Column` 可 `Show Date` / `Hide Date`，隐藏时页眉只保留 `::`、窗口按内容收窄并持久化 |
 | 周几列 | 默认在时间后显示 `Mon` / `Tue` …；右键菜单 `Set Weekday Column` 可 `Show Weekday` / `Hide Weekday`，与日期列互不影响，隐藏时窗口按内容收窄并持久化 |
-| 秒显示 | 默认显示秒（`HH:mm:ss`）；右键菜单 `Set Seconds` 可 `Show Seconds` / `Hide Seconds`，隐藏后改为 `HH:mm` 并按内容收窄、持久化 |
+| 秒显示 | 默认显示秒（`HH:mm:ss`）；右键菜单 `Set Seconds` 可 `Show Seconds` / `Hide Seconds`，隐藏后改为 `HH:mm`、按分钟刷新、LIVE 常亮，页眉显示 `SYNC 60s`，窗口按内容收窄并持久化 |
 | 开机自启 | 右键菜单 `Launch at Login` 勾选即加入登录项（macOS 13+ 的 `SMAppService`），再次点击移除；状态由系统登录项维护 |
 | 窗口行为 | 始终置顶（floating level）；宽度按内容自适应，左右留白对称，行距紧凑 |
 | 右键菜单 | 窗口任意位置（含标题栏）右键：`About Current Time` / `Set Window Background` / `Set Window Opacity` / `Set Date Column` / `Set Weekday Column` / `Set Seconds` / `Launch at Login` |
@@ -82,8 +82,9 @@ PST  = America/Los_Angeles
 在 Apple Silicon / macOS 27 上实测：
 
 - 发布包 **368 KB**，其中可执行文件 **104 KB**、图标 **247 KB**（`-O2` + `-Wl,-dead_strip` + `strip -x`，无字体资源）
-- 常驻内存：RSS 约 **33 MB**，physical footprint 约 **35 MB**（AppKit 基线，含共享框架）
-- 空闲 CPU 约 **0.6%–0.8%**：定时器按下一整秒对齐（tolerance 20 ms），每次 tick 触发一次整窗刷新；窗口被完全遮挡、最小化或隐藏时暂停刷新，CPU 降至 **0.0%**，恢复可见后立即重绘并继续
+- 常驻内存：RSS 约 **22–33 MB**（隐藏秒时更低），physical footprint 约 **35 MB**（AppKit 基线，含共享框架）
+- 空闲 CPU：显示秒时约 **0.6%–0.8%**（1 Hz 整窗刷新，每次约 7 ms）；隐藏秒时改为每分钟对齐刷新，平均 **≈0.0%**，仅整分时有一次短峰值
+- 窗口被完全遮挡、最小化或隐藏时暂停刷新，CPU 降至 **0.0%**，恢复可见后立即重绘并继续
 - 启动到主窗口出现在屏幕约 **220 ms**（进程入口前约 28 ms，`NSApplication` 初始化约 88 ms，窗口构建与上屏约 90 ms）
 - 无第三方库、无网络请求、无后台线程
 
@@ -91,7 +92,7 @@ PST  = America/Los_Angeles
 
 ```
 src/
-  main.m           应用入口、窗口/菜单、配置热重载、1 Hz 定时器、离屏渲染
+  main.m           应用入口、窗口/菜单、配置热重载、按秒/按分对齐定时器、离屏渲染
   CTClockView.h/m  主窗口自绘界面（时区行、页眉、扫描线、角标）
   CTAboutView.h/m  关于窗口（图标、版本、编译时间、作者、版权）
   CTZones.h/m      时区配置解析与默认配置
@@ -113,13 +114,13 @@ tools/
 - 透明度写入 `NSUserDefaults`（`CTWindowOpacity`，0.3–1.0），重启后自动恢复；选择 100% 时清除该项，菜单中当前档位带勾选标记。
 - 日期列默认显示，可隐藏；隐藏时时间列接管日期列位置、页眉只保留 `::`（`TIMEZONE MATRIX` 文案隐藏）、窗口按内容收窄并保持居中。状态写入 `NSUserDefaults`（`CTShowsDateColumn`），选择 `Show Date` 时清除该项。
 - 周几列默认显示在时间之后、时区标签之前（`Mon` / `Tue` / …，按其所在时区的当地星期），可独立隐藏；隐藏时窗口收窄约 33pt 并保持居中。状态写入 `NSUserDefaults`（`CTShowsWeekday`），选择 `Show Weekday` 时清除该项。
-- 秒默认显示（`HH:mm:ss`），可独立隐藏；隐藏后时间改为 `HH:mm`，窗口收窄约 29pt 并保持居中。状态写入 `NSUserDefaults`（`CTShowsSeconds`），选择 `Show Seconds` 时清除该项。
+- 秒默认显示（`HH:mm:ss`），可独立隐藏；隐藏后时间改为 `HH:mm`，按整分对齐刷新（`LIVE` 常亮、页眉 `SYNC 60s`），窗口收窄约 22pt 并保持居中。状态写入 `NSUserDefaults`（`CTShowsSeconds`），选择 `Show Seconds` 时清除该项。
 - 开机自启为右键菜单 `Launch at Login` 单项开关：勾选后经 `SMAppService` 注册为登录项，再次点击移除；若系统要求确认，会打开「系统设置 > 通用 > 登录项」。状态跟随系统（启用或被要求确认时显示勾选），macOS 13 以下不显示该项。
 - 文字、扫描线、角标按背景相对亮度自动调整明暗（时间/日期/标签对比度目标 ≥ 4.5:1），浅色底关闭辉光；标题栏外观同步在深色/浅色间切换。
-- 主窗口页眉左侧为 `:: TIMEZONE MATRIX`（右移 12pt 避开左上角标），右侧为 `● LIVE / SYNC 1s`，不再显示 `CURRENT TIME`；隐藏日期列时左侧只保留 `::`，`TIMEZONE MATRIX` 文案隐藏，右侧状态不变。
-- 主窗口始终置顶，并随配置的标签长度与时区数量自动调整宽高（默认 4 个时区约 355×169pt，左右各 18pt 对称留白；隐藏日期列约 258pt，日期与周几都隐藏约 224pt，三者全隐藏约 193pt）。
+- 主窗口页眉左侧为 `:: TIMEZONE MATRIX`（右移 12pt 避开左上角标），右侧为 `● LIVE / SYNC 1s`（隐藏秒时为 `SYNC 60s`），不再显示 `CURRENT TIME`；隐藏日期列时左侧只保留 `::`，`TIMEZONE MATRIX` 文案隐藏，右侧状态不变。
+- 主窗口始终置顶，并随配置的标签长度与时区数量自动调整宽高（默认 4 个时区约 355×169pt，左右各 18pt 对称留白；隐藏日期列约 258pt，日期与周几都隐藏约 224pt，三者全隐藏约 200pt）。
 - 紧凑排版：时间 22pt、日期/周几 12.5pt、时区标签 14pt、序号 9pt，行高 27pt；页边距 18/14pt，角标 12pt；窗口禁止手动缩放以保持排版。
-- 刷新跟随窗口可见性：窗口完全被遮挡、最小化或隐藏（`NSWindowOcclusionState` 不含 visible）时停掉 1 Hz 定时器，不再重绘；重新可见或应用回到前台时立即重绘并按整秒续接。
+- 刷新跟随窗口可见性：窗口完全被遮挡、最小化或隐藏（`NSWindowOcclusionState` 不含 visible）时停掉定时器，不再重绘；重新可见或应用回到前台时立即重绘并按当前节奏（秒 / 分）续接。
 - 时区数据来自系统 zoneinfo，DST 切换由系统时区规则自动处理。
 - 采用随背景亮度自适应的标题栏外观（深色底用深色外观，浅色底用浅色外观）；标题仍为 `Current Time`。
 - 使用 ad-hoc 签名，本机可直接运行；分发到其他机器需自行签名/公证。

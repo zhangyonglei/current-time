@@ -553,6 +553,12 @@ static BOOL CTLaunchAtLoginSetEnabled(BOOL enabled, NSError **error) {
     [self applyPreferredWindowSize];
     [self.clockView setNeedsDisplay:YES];
 
+    [self.tickTimer invalidate];
+    self.tickTimer = nil;
+    if ((self.window.occlusionState & NSWindowOcclusionStateVisible) != 0) {
+        [self scheduleNextTick];
+    }
+
     if (persist) {
         NSUserDefaults *defaults = [NSUserDefaults standardUserDefaults];
         if (showsSeconds) {
@@ -657,7 +663,9 @@ static BOOL CTLaunchAtLoginSetEnabled(BOOL enabled, NSError **error) {
 
 - (void)scheduleNextTick {
     NSTimeInterval now = [NSDate timeIntervalSinceReferenceDate];
-    NSTimeInterval fireAt = floor(now) + 1.02;
+    // 显示秒时按秒对齐；隐藏秒时只有分钟会变，改为按分钟对齐以省电。
+    NSTimeInterval step = self.clockView.showsSeconds ? 1.0 : 60.0;
+    NSTimeInterval fireAt = floor(now / step) * step + step + 0.02;
     NSTimer *timer = [[NSTimer alloc] initWithFireDate:[NSDate dateWithTimeIntervalSinceReferenceDate:fireAt]
                                               interval:0
                                                 target:self
