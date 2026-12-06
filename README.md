@@ -22,9 +22,10 @@
 | 秒显示 | 默认显示秒（`HH:mm:ss`）；右键菜单 `Set Seconds` 可 `Show Seconds` / `Hide Seconds`，隐藏后改为 `HH:mm`、按分钟刷新、LIVE 常亮，页眉显示 `SYNC 60s`，窗口按内容收窄并持久化 |
 | 12/24 小时制 | 默认 24 小时制；右键菜单 `Set Clock Format` 可切换 `24-Hour` / `12-Hour`，12 小时制显示 `hh:mm(:ss)` + AM/PM |
 | AM/PM 位置 | 12 小时制下默认贴在时间左上角；右键菜单 `Set AM/PM Position` 可切到 `Top Right` 右上角，24 小时制下该项置灰 |
+| 背景闪烁提醒 | 默认在每小时 15/25/30/45/55/60 分刻度让窗口背景连闪 3 次；右键菜单 `Set Background Flash` 可整体开关，并按 5 分钟刻度勾选具体时刻 |
 | 开机自启 | 右键菜单 `Launch at Login` 勾选即加入登录项（macOS 13+ 的 `SMAppService`），再次点击移除；状态由系统登录项维护 |
 | 窗口行为 | 始终置顶（floating level）；宽度按内容自适应，左右留白对称，行距紧凑 |
-| 右键菜单 | 窗口任意位置（含标题栏）右键：`About Current Time` / `Set Window Background` / `Set Window Opacity` / `Set Date Column` / `Set Weekday Column` / `Set Seconds` / `Set Clock Format` / `Set AM/PM Position` / `Launch at Login` |
+| 右键菜单 | 窗口任意位置（含标题栏）右键：`About Current Time` / `Set Window Background` / `Set Window Opacity` / `Set Date Column` / `Set Weekday Column` / `Set Seconds` / `Set Clock Format` / `Set AM/PM Position` / `Set Background Flash` / `Launch at Login` |
 | 多时区显示 | 默认 CST / UTC / GMT / PST，顺序与标签可配置；不显示 UTC 偏移 |
 | 黑客高级感 | 荧光配色、文字辉光、扫描线、四角取景框、闪烁光标、LIVE 指示 |
 | 自适应对比度 | 换背景色后按亮度自动加深/提亮文字、扫描线与角标，标题栏外观同步切换 |
@@ -111,7 +112,7 @@ tools/
 ## 说明
 
 - 主窗口只显示各时区时间；作者、版权、编译时间与版本号都在 `About Current Time`（⌘W 或 Esc 关闭）。
-- 右键窗口任意位置（含标题栏）可打开 `About Current Time`、`Set Window Background`、`Set Window Opacity`、`Set Date Column`、`Set Weekday Column`、`Set Seconds`、`Set Clock Format`、`Set AM/PM Position` 或 `Launch at Login`；背景子菜单可选 `Default Black` 或 `Choose Color…` 调出系统取色器，透明度子菜单可选 100%、90% … 30%，日期列子菜单可选 `Show Date` / `Hide Date`，周几列子菜单可选 `Show Weekday` / `Hide Weekday`，秒子菜单可选 `Show Seconds` / `Hide Seconds`，时钟格式子菜单可选 `24-Hour` / `12-Hour`，AM/PM 位置子菜单可选 `Top Left` / `Top Right`。
+- 右键窗口任意位置（含标题栏）可打开 `About Current Time`、`Set Window Background`、`Set Window Opacity`、`Set Date Column`、`Set Weekday Column`、`Set Seconds`、`Set Clock Format`、`Set AM/PM Position`、`Set Background Flash` 或 `Launch at Login`；背景子菜单可选 `Default Black` 或 `Choose Color…` 调出系统取色器，透明度子菜单可选 100%、90% … 30%，日期列子菜单可选 `Show Date` / `Hide Date`，周几列子菜单可选 `Show Weekday` / `Hide Weekday`，秒子菜单可选 `Show Seconds` / `Hide Seconds`，时钟格式子菜单可选 `24-Hour` / `12-Hour`，AM/PM 位置子菜单可选 `Top Left` / `Top Right`，闪烁子菜单可开关 `Enable Flash` 并按 `05`–`60` 的 5 分钟刻度勾选提醒时刻（含 `Select All` / `Clear All`）。
 - 背景色写入 `NSUserDefaults`（`CTWindowBackgroundColor`），重启后自动恢复；`Default Black` 清除该项。
 - 透明度写入 `NSUserDefaults`（`CTWindowOpacity`，0.3–1.0），重启后自动恢复；选择 100% 时清除该项，菜单中当前档位带勾选标记。
 - 日期列默认显示，可隐藏；隐藏时时间列接管日期列位置、页眉只保留 `::`（`TIMEZONE MATRIX` 文案隐藏）、窗口按内容收窄并保持居中。状态写入 `NSUserDefaults`（`CTShowsDateColumn`），选择 `Show Date` 时清除该项。
@@ -119,6 +120,8 @@ tools/
 - 秒默认显示（`HH:mm:ss`），可独立隐藏；隐藏后时间改为 `HH:mm`，按整分对齐刷新（`LIVE` 常亮、页眉 `SYNC 60s`），窗口收窄约 22pt 并保持居中。状态写入 `NSUserDefaults`（`CTShowsSeconds`），选择 `Show Seconds` 时清除该项。
 - 时钟默认 24 小时制；切换到 12 小时制后时间改为 `hh:mm(:ss)`，小号 `AM` / `PM` 贴在时间的左上角（默认）或右上角。状态写入 `NSUserDefaults`（`CTUses12HourClock`），切回 `24-Hour` 时清除该项。
 - AM/PM 位置默认左上角；选择 `Top Right` 后写入 `NSUserDefaults`（`CTAmpmAtRight`），选择 `Top Left` 时清除该项。24 小时制下 AM/PM 不显示，该子菜单的两项置灰。
+- 背景闪烁默认开启，在每小时 `15 / 25 / 30 / 45 / 55 / 60` 分（`60` 与 `00` 同义）让整窗背景闪 3 次：深色背景下闪成荧光绿、浅色背景下闪成纯黑，单帧 0.14s、总时长约 0.84s；只在整分到点触发，窗口不可见时不计、恢复后不补闪，也不影响秒/分的刷新节奏。具体时刻按 5 分钟刻度勾选，组合写入 `NSUserDefaults`（`CTFlashMinutes`，与默认组合相同时清除该项）；关闭总开关时写入 `CTFlashDisabled`。
+- 复现闪烁帧可执行 `CurrentTime --render out.png --render-flash`（供自检/截图，正常启动时忽略该参数）。
 - 开机自启为右键菜单 `Launch at Login` 单项开关：勾选后经 `SMAppService` 注册为登录项，再次点击移除；若系统要求确认，会打开「系统设置 > 通用 > 登录项」。状态跟随系统（启用或被要求确认时显示勾选），macOS 13 以下不显示该项。
 - 文字、扫描线、角标按背景相对亮度自动调整明暗（时间/日期/标签对比度目标 ≥ 4.5:1），浅色底关闭辉光；标题栏外观同步在深色/浅色间切换。
 - 主窗口页眉左侧为 `:: TIMEZONE MATRIX`（右移 12pt 避开左上角标），右侧为 `● LIVE / SYNC 1s`（隐藏秒时为 `SYNC 60s`），不再显示 `CURRENT TIME`；隐藏日期列时左侧只保留 `::`，`TIMEZONE MATRIX` 文案隐藏，右侧状态不变。

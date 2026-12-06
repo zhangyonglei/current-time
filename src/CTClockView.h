@@ -27,6 +27,9 @@ NS_ASSUME_NONNULL_BEGIN
 /// 12 小时制下 AM / PM 贴时间的左上角还是右上角，默认 NO（左上角）；赋值后立即重绘。
 @property (nonatomic) BOOL ampmAtRight;
 
+/// 提醒闪烁帧：YES 时整窗反相配色，默认 NO；赋值后立即重绘。
+@property (nonatomic) BOOL flashing;
+
 /// 背景亮度高于 WCAG 分界（0.179）时，窗口改用浅色外观与深色文字。
 + (BOOL)isLightBackgroundColor:(NSColor *)color;
 

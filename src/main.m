@@ -20,7 +20,14 @@ static NSString *const kCTShowsWeekdayKey = @"CTShowsWeekday";
 static NSString *const kCTShowsSecondsKey = @"CTShowsSeconds";
 static NSString *const kCTUses12HourClockKey = @"CTUses12HourClock";
 static NSString *const kCTAmpmAtRightKey = @"CTAmpmAtRight";
+static NSString *const kCTFlashDisabledKey = @"CTFlashDisabled";
+static NSString *const kCTFlashMinutesKey = @"CTFlashMinutes";
 static const CGFloat kCTMinWindowOpacity = 0.3;
+
+/// 默认在 15/25/30/45/55/60 分刻度提醒；60 与 0 同义。
+static const NSInteger kCTDefaultFlashMinutes[] = {15, 25, 30, 45, 55, 0};
+static const NSTimeInterval kCTFlashPulseDuration = 0.14;
+static const NSInteger kCTFlashPulseCount = 3;
 
 /// 主窗口：右键在窗口任意位置（含标题栏）弹出快捷菜单。
 @interface CTClockWindow : NSWindow
@@ -115,6 +122,12 @@ static BOOL CTLaunchAtLoginSetEnabled(BOOL enabled, NSError **error) {
 @property (nonatomic, strong) CTClockView *clockView;
 @property (nonatomic, strong) NSWindow *aboutWindow;
 @property (nonatomic, strong) NSTimer *tickTimer;
+@property (nonatomic, strong) NSTimer *flashTimer;
+@property (nonatomic, strong) NSMutableSet<NSNumber *> *flashMinutes;
+@property (nonatomic, strong) NSDate *lastFlashDate;
+@property (nonatomic) BOOL flashEnabled;
+@property (nonatomic) NSInteger flashTogglesRemaining;
+@property (nonatomic) BOOL renderFlashing;
 @property (nonatomic, copy) NSString *configPath;
 @property (nonatomic) NSTimeInterval configMTime;
 - (BOOL)renderToFile:(NSString *)path;
@@ -142,6 +155,20 @@ static BOOL CTLaunchAtLoginSetEnabled(BOOL enabled, NSError **error) {
 - (BOOL)savedAmpmAtRight;
 - (void)applyAmpmAtRight:(BOOL)ampmAtRight persist:(BOOL)persist;
 - (void)setAmpmPositionFromMenu:(NSMenuItem *)sender;
+- (BOOL)savedFlashEnabled;
+- (NSMutableSet<NSNumber *> *)savedFlashMinutes;
+- (void)applyFlashEnabled:(BOOL)enabled persist:(BOOL)persist;
+- (void)toggleFlashEnabled:(NSMenuItem *)sender;
+- (void)applyFlashMinute:(NSInteger)minute enabled:(BOOL)enabled persist:(BOOL)persist;
+- (void)toggleFlashMinute:(NSMenuItem *)sender;
+- (void)selectAllFlashMinutes:(NSMenuItem *)sender;
+- (void)clearAllFlashMinutes:(NSMenuItem *)sender;
+- (void)persistFlashMinutes;
+- (void)maybeStartFlashForDate:(NSDate *)date;
+- (void)startFlashSequence;
+- (void)scheduleFlashTimerAfter:(NSTimeInterval)interval;
+- (void)handleFlashTimer:(NSTimer *)timer;
+- (void)stopFlashSequence;
 - (void)toggleLaunchAtLogin:(NSMenuItem *)sender;
 - (void)windowOcclusionChanged:(NSNotification *)notification;
 - (void)showAbout:(id)sender;
@@ -162,6 +189,8 @@ static BOOL CTLaunchAtLoginSetEnabled(BOOL enabled, NSError **error) {
     self.clockView.showsSeconds = [self savedShowsSeconds];
     self.clockView.uses12HourClock = [self savedUses12HourClock];
     self.clockView.ampmAtRight = [self savedAmpmAtRight];
+    self.flashEnabled = [self savedFlashEnabled];
+    self.flashMinutes = [self savedFlashMinutes];
     self.configPath = CTResolveConfigPath();
     [self reloadZonesForce:YES];
     [self.window center];
@@ -403,6 +432,34 @@ static BOOL CTLaunchAtLoginSetEnabled(BOOL enabled, NSError **error) {
     ampmPosition.submenu = ampmMenu;
     [menu addItem:ampmPosition];
 
+    NSMenuItem *backgroundFlash = [[NSMenuItem alloc] initWithTitle:@"Set Background Flash"
+                                                             action:nil
+                                                      keyEquivalent:@""];
+    NSMenu *flashMenu = [[NSMenu alloc] initWithTitle:@"Set Background Flash"];
+    NSMenuItem *enableFlash = [flashMenu addItemWithTitle:@"Enable Flash"
+                                                   action:@selector(toggleFlashEnabled:)
+                                            keyEquivalent:@""];
+    enableFlash.target = self;
+    [flashMenu addItem:[NSMenuItem separatorItem]];
+    for (NSInteger minute = 5; minute <= 60; minute += 5) {
+        NSMenuItem *item = [flashMenu addItemWithTitle:[NSString stringWithFormat:@"%02ld", (long)minute]
+                                                action:@selector(toggleFlashMinute:)
+                                         keyEquivalent:@""];
+        item.target = self;
+        item.tag = minute;
+    }
+    [flashMenu addItem:[NSMenuItem separatorItem]];
+    NSMenuItem *selectAll = [flashMenu addItemWithTitle:@"Select All"
+                                                 action:@selector(selectAllFlashMinutes:)
+                                          keyEquivalent:@""];
+    selectAll.target = self;
+    NSMenuItem *clearAll = [flashMenu addItemWithTitle:@"Clear All"
+                                                action:@selector(clearAllFlashMinutes:)
+                                         keyEquivalent:@""];
+    clearAll.target = self;
+    backgroundFlash.submenu = flashMenu;
+    [menu addItem:backgroundFlash];
+
     if (@available(macOS 13.0, *)) {
         NSMenuItem *launchAtLogin = [menu addItemWithTitle:@"Launch at Login"
                                                     action:@selector(toggleLaunchAtLogin:)
@@ -436,6 +493,11 @@ static BOOL CTLaunchAtLoginSetEnabled(BOOL enabled, NSError **error) {
         item.state = (atRight == (item.tag != 0)) ? NSControlStateValueOn : NSControlStateValueOff;
         // 24 小时制不显示 AM / PM，位置选项无效。
         item.enabled = self.clockView.uses12HourClock;
+    } else if (item.action == @selector(toggleFlashEnabled:)) {
+        item.state = self.flashEnabled ? NSControlStateValueOn : NSControlStateValueOff;
+    } else if (item.action == @selector(toggleFlashMinute:)) {
+        item.state = [self.flashMinutes containsObject:@(item.tag % 60)]
+                         ? NSControlStateValueOn : NSControlStateValueOff;
     } else if (item.action == @selector(toggleLaunchAtLogin:)) {
         item.state = CTLaunchAtLoginIsEnabled() ? NSControlStateValueOn : NSControlStateValueOff;
     }
@@ -674,6 +736,158 @@ static BOOL CTLaunchAtLoginSetEnabled(BOOL enabled, NSError **error) {
     [self applyAmpmAtRight:(sender.tag != 0) persist:YES];
 }
 
+#pragma mark - 背景闪烁提醒
+
+- (BOOL)savedFlashEnabled {
+    id stored = [[NSUserDefaults standardUserDefaults] objectForKey:kCTFlashDisabledKey];
+    return [stored isKindOfClass:[NSNumber class]] ? ![stored boolValue] : YES;
+}
+
+- (NSMutableSet<NSNumber *> *)savedFlashMinutes {
+    NSMutableSet<NSNumber *> *minutes = [NSMutableSet set];
+    id stored = [[NSUserDefaults standardUserDefaults] arrayForKey:kCTFlashMinutesKey];
+    if ([stored isKindOfClass:[NSArray class]]) {
+        for (id value in stored) {
+            if (![value isKindOfClass:[NSNumber class]]) {
+                continue;
+            }
+            NSInteger minute = [value integerValue] % 60;
+            if (minute >= 0 && minute % 5 == 0) {
+                [minutes addObject:@(minute)];
+            }
+        }
+        return minutes;
+    }
+
+    for (size_t i = 0; i < sizeof(kCTDefaultFlashMinutes) / sizeof(kCTDefaultFlashMinutes[0]); i++) {
+        [minutes addObject:@(kCTDefaultFlashMinutes[i])];
+    }
+    return minutes;
+}
+
+- (void)persistFlashMinutes {
+    NSMutableSet<NSNumber *> *defaults = [NSMutableSet set];
+    for (size_t i = 0; i < sizeof(kCTDefaultFlashMinutes) / sizeof(kCTDefaultFlashMinutes[0]); i++) {
+        [defaults addObject:@(kCTDefaultFlashMinutes[i])];
+    }
+
+    NSUserDefaults *userDefaults = [NSUserDefaults standardUserDefaults];
+    if ([self.flashMinutes isEqualToSet:defaults]) {
+        [userDefaults removeObjectForKey:kCTFlashMinutesKey];
+    } else {
+        [userDefaults setObject:[self.flashMinutes.allObjects sortedArrayUsingSelector:@selector(compare:)]
+                         forKey:kCTFlashMinutesKey];
+    }
+}
+
+- (void)applyFlashEnabled:(BOOL)enabled persist:(BOOL)persist {
+    self.flashEnabled = enabled;
+
+    if (persist) {
+        NSUserDefaults *defaults = [NSUserDefaults standardUserDefaults];
+        if (enabled) {
+            [defaults removeObjectForKey:kCTFlashDisabledKey];
+        } else {
+            [defaults setBool:YES forKey:kCTFlashDisabledKey];
+        }
+    }
+}
+
+- (void)toggleFlashEnabled:(NSMenuItem *)sender {
+    (void)sender;
+    [self applyFlashEnabled:!self.flashEnabled persist:YES];
+}
+
+- (void)applyFlashMinute:(NSInteger)minute enabled:(BOOL)enabled persist:(BOOL)persist {
+    minute %= 60;
+    if (enabled) {
+        [self.flashMinutes addObject:@(minute)];
+    } else {
+        [self.flashMinutes removeObject:@(minute)];
+    }
+
+    if (persist) {
+        [self persistFlashMinutes];
+    }
+}
+
+- (void)toggleFlashMinute:(NSMenuItem *)sender {
+    NSNumber *minute = @(sender.tag % 60);
+    [self applyFlashMinute:minute.integerValue
+                   enabled:![self.flashMinutes containsObject:minute]
+                    persist:YES];
+}
+
+- (void)selectAllFlashMinutes:(NSMenuItem *)sender {
+    (void)sender;
+    [self.flashMinutes removeAllObjects];
+    for (NSInteger minute = 5; minute <= 60; minute += 5) {
+        [self.flashMinutes addObject:@(minute % 60)];
+    }
+    [self persistFlashMinutes];
+}
+
+- (void)clearAllFlashMinutes:(NSMenuItem *)sender {
+    (void)sender;
+    [self.flashMinutes removeAllObjects];
+    [self persistFlashMinutes];
+}
+
+- (void)maybeStartFlashForDate:(NSDate *)date {
+    if (!self.flashEnabled || self.flashMinutes.count == 0 || self.flashTimer != nil) {
+        return;
+    }
+    if (self.lastFlashDate != nil && [date timeIntervalSinceDate:self.lastFlashDate] < 60.0) {
+        return;
+    }
+    NSDateComponents *components = [[NSCalendar currentCalendar]
+        components:(NSCalendarUnitMinute | NSCalendarUnitSecond) fromDate:date];
+    // 只认整分那一刻，窗口重新可见时错过的刻度不补闪。
+    if (components.second > 2 || ![self.flashMinutes containsObject:@(components.minute)]) {
+        return;
+    }
+    self.lastFlashDate = date;
+    [self startFlashSequence];
+}
+
+- (void)startFlashSequence {
+    [self.flashTimer invalidate];
+    self.flashTogglesRemaining = kCTFlashPulseCount * 2 - 1;
+    self.clockView.flashing = YES;
+    [self scheduleFlashTimerAfter:kCTFlashPulseDuration];
+}
+
+- (void)scheduleFlashTimerAfter:(NSTimeInterval)interval {
+    NSTimer *timer = [[NSTimer alloc] initWithFireDate:[NSDate dateWithTimeIntervalSinceNow:interval]
+                                              interval:0
+                                                target:self
+                                              selector:@selector(handleFlashTimer:)
+                                              userInfo:nil
+                                               repeats:NO];
+    timer.tolerance = 0.01;
+    [[NSRunLoop mainRunLoop] addTimer:timer forMode:NSRunLoopCommonModes];
+    self.flashTimer = timer;
+}
+
+- (void)handleFlashTimer:(NSTimer *)timer {
+    (void)timer;
+    self.flashTimer = nil;
+    if (self.flashTogglesRemaining <= 0) {
+        [self stopFlashSequence];
+        return;
+    }
+    self.flashTogglesRemaining--;
+    self.clockView.flashing = !self.clockView.flashing;
+    [self scheduleFlashTimerAfter:kCTFlashPulseDuration];
+}
+
+- (void)stopFlashSequence {
+    [self.flashTimer invalidate];
+    self.flashTimer = nil;
+    self.flashTogglesRemaining = 0;
+    self.clockView.flashing = NO;
+}
+
 #pragma mark - 开机自启
 
 - (void)toggleLaunchAtLogin:(NSMenuItem *)sender {
@@ -785,6 +999,7 @@ static BOOL CTLaunchAtLoginSetEnabled(BOOL enabled, NSError **error) {
         return;
     }
     [self reloadZonesForce:NO];
+    [self maybeStartFlashForDate:[NSDate date]];
     [self.clockView setNeedsDisplay:YES];
     [self scheduleNextTick];
 }
@@ -799,6 +1014,7 @@ static BOOL CTLaunchAtLoginSetEnabled(BOOL enabled, NSError **error) {
     } else {
         [self.tickTimer invalidate];
         self.tickTimer = nil;
+        [self stopFlashSequence];
     }
 }
 
@@ -811,6 +1027,7 @@ static BOOL CTLaunchAtLoginSetEnabled(BOOL enabled, NSError **error) {
     self.clockView.showsSeconds = [self savedShowsSeconds];
     self.clockView.uses12HourClock = [self savedUses12HourClock];
     self.clockView.ampmAtRight = [self savedAmpmAtRight];
+    self.clockView.flashing = self.renderFlashing;
     self.configPath = CTResolveConfigPath();
     [self reloadZonesForce:YES];
 
@@ -829,11 +1046,14 @@ static BOOL CTLaunchAtLoginSetEnabled(BOOL enabled, NSError **error) {
 int main(int argc, const char *argv[]) {
     NSString *renderPath = nil;
     NSString *renderAboutPath = nil;
+    BOOL renderFlashing = NO;
     for (int i = 1; i < argc; i++) {
         if (strcmp(argv[i], "--render") == 0 && i + 1 < argc) {
             renderPath = [NSString stringWithUTF8String:argv[++i]];
         } else if (strcmp(argv[i], "--render-about") == 0 && i + 1 < argc) {
             renderAboutPath = [NSString stringWithUTF8String:argv[++i]];
+        } else if (strcmp(argv[i], "--render-flash") == 0) {
+            renderFlashing = YES;
         }
     }
 
@@ -841,6 +1061,7 @@ int main(int argc, const char *argv[]) {
         [NSApplication sharedApplication];
 
         CTAppDelegate *delegate = [[CTAppDelegate alloc] init];
+        delegate.renderFlashing = renderFlashing;
         NSApp.delegate = delegate;
 
         if (renderPath != nil || renderAboutPath != nil) {

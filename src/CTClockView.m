@@ -70,6 +70,12 @@ static NSColor *CTReadableColor(NSColor *color, CGFloat backgroundLuminance, CGF
     return darken ? [NSColor blackColor] : [NSColor whiteColor];
 }
 
+/// 闪烁帧的背景：深色底闪成荧光绿，浅色底闪成纯黑；文字沿用同一套自适应对比度。
+static NSColor *CTFlashBackgroundColor(NSColor *base) {
+    return CTRelativeLuminance(base) > 0.179 ? [NSColor blackColor]
+                                             : CTColor(0.84, 1.00, 0.25, 1.0);
+}
+
 static NSAttributedString *CTText(NSString *text,
                                   NSString *fontName,
                                   CGFloat size,
@@ -132,6 +138,7 @@ static NSDateFormatter *CTFormatter(NSString *format) {
         _showsSeconds = YES;
         _uses12HourClock = NO;
         _ampmAtRight = NO;
+        _flashing = NO;
     }
     return self;
 }
@@ -178,6 +185,14 @@ static NSDateFormatter *CTFormatter(NSString *format) {
     [self setNeedsDisplay:YES];
 }
 
+- (void)setFlashing:(BOOL)flashing {
+    if (_flashing == flashing) {
+        return;
+    }
+    _flashing = flashing;
+    [self setNeedsDisplay:YES];
+}
+
 - (NSString *)timeFormatString {
     if (self.uses12HourClock) {
         return self.showsSeconds ? @"hh:mm:ss" : @"hh:mm";
@@ -194,6 +209,9 @@ static NSDateFormatter *CTFormatter(NSString *format) {
     NSRect bounds = self.bounds;
 
     NSColor *background = self.backgroundColor ?: [NSColor blackColor];
+    if (self.flashing) {
+        background = CTFlashBackgroundColor(background);
+    }
     CGFloat backgroundLuminance = CTRelativeLuminance(background);
     CTFillRect(bounds, background);
 
