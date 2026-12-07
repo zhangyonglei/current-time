@@ -462,7 +462,8 @@ static BOOL CTLaunchAtLoginSetEnabled(BOOL enabled, NSError **error) {
                                                        action:nil
                                                 keyEquivalent:@""];
     NSMenu *fontStyleMenu = [[NSMenu alloc] initWithTitle:@"Set Font Style"];
-    NSArray<NSString *> *fontStyleTitles = @[@"Default", @"Helvetica Neue", @"LED", @"7-Segment"];
+    NSArray<NSString *> *fontStyleTitles = @[@"Default", @"Helvetica Neue", @"LED",
+                                             @"7-Segment", @"7-Segment Bar"];
     for (NSUInteger index = 0; index < fontStyleTitles.count; index++) {
         NSMenuItem *item = [fontStyleMenu addItemWithTitle:fontStyleTitles[index]
                                                     action:@selector(setFontStyleFromMenu:)
@@ -868,7 +869,7 @@ static BOOL CTLaunchAtLoginSetEnabled(BOOL enabled, NSError **error) {
         return CTClockFontStyleTerminal;
     }
     NSInteger value = [stored integerValue];
-    if (value < CTClockFontStyleTerminal || value > CTClockFontStyleSevenSegment) {
+    if (value < CTClockFontStyleTerminal || value > CTClockFontStyleSevenSegmentBar) {
         return CTClockFontStyleTerminal;
     }
     return (CTClockFontStyle)value;

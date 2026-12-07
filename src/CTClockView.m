@@ -21,6 +21,10 @@ static const CGFloat kCTFlipTimeFontSize = 24.0;
 static const CGFloat kCTSegmentTimeSize = 24.0;
 static const CGFloat kCTSegmentLabelSize = 15.0;
 
+static BOOL CTStyleUsesSevenSegment(CTClockFontStyle style) {
+    return style == CTClockFontStyleSevenSegment || style == CTClockFontStyleSevenSegmentBar;
+}
+
 /// 时间 / AM/PM / 时区标签三处需要随 Set Font Style 切换的字型角色。
 typedef NS_ENUM(NSInteger, CTTextRole) {
     CTTextRoleTime,
@@ -401,6 +405,253 @@ static void CTDrawSegmentTextAtY(NSString *text,
     CGPathRelease(dots);
 }
 
+/// 经典数码管造型：横条端部斜切，竖条上下斜切，相邻段之间留一条细缝。
+static void CTAddHorizontalSegmentBar(CGMutablePathRef path,
+                                      CGFloat xa,
+                                      CGFloat xb,
+                                      CGFloat yc,
+                                      CGFloat thickness,
+                                      CGFloat topChamfer,
+                                      CGFloat bottomChamfer) {
+    CGFloat half = thickness / 2.0;
+    CGFloat tc = MIN(topChamfer, half);
+    CGFloat bc = MIN(bottomChamfer, half);
+    CGPathMoveToPoint(path, NULL, xa + tc, yc + half);
+    CGPathAddLineToPoint(path, NULL, xb - tc, yc + half);
+    CGPathAddLineToPoint(path, NULL, xb, yc + half - tc);
+    CGPathAddLineToPoint(path, NULL, xb, yc - half + bc);
+    CGPathAddLineToPoint(path, NULL, xb - bc, yc - half);
+    CGPathAddLineToPoint(path, NULL, xa + bc, yc - half);
+    CGPathAddLineToPoint(path, NULL, xa, yc - half + bc);
+    CGPathAddLineToPoint(path, NULL, xa, yc + half - tc);
+    CGPathCloseSubpath(path);
+}
+
+static void CTAddVerticalSegmentBar(CGMutablePathRef path,
+                                    CGFloat xc,
+                                    CGFloat ya,
+                                    CGFloat yb,
+                                    CGFloat thickness,
+                                    CGFloat chamfer) {
+    CGFloat half = thickness / 2.0;
+    CGFloat c = MIN(chamfer, MIN(half, (yb - ya) / 2.0));
+    CGPathMoveToPoint(path, NULL, xc - half, ya + c);
+    CGPathAddLineToPoint(path, NULL, xc - half, yb - c);
+    CGPathAddLineToPoint(path, NULL, xc - half + c, yb);
+    CGPathAddLineToPoint(path, NULL, xc + half - c, yb);
+    CGPathAddLineToPoint(path, NULL, xc + half, yb - c);
+    CGPathAddLineToPoint(path, NULL, xc + half, ya + c);
+    CGPathAddLineToPoint(path, NULL, xc + half - c, ya);
+    CGPathAddLineToPoint(path, NULL, xc - half + c, ya);
+    CGPathCloseSubpath(path);
+}
+
+static void CTAddChamferedBarBetweenPoints(CGMutablePathRef path,
+                                           CGPoint a,
+                                           CGPoint b,
+                                           CGFloat thickness,
+                                           CGFloat chamfer) {
+    CGFloat dx = b.x - a.x;
+    CGFloat dy = b.y - a.y;
+    CGFloat length = hypot(dx, dy);
+    if (length <= 0.0) {
+        return;
+    }
+    CGFloat ux = dx / length;
+    CGFloat uy = dy / length;
+    CGFloat nx = -uy;
+    CGFloat ny = ux;
+    CGFloat half = thickness / 2.0;
+    CGFloat c = MIN(chamfer, MIN(half, length / 2.0));
+    CGPoint local[8] = {
+        { c, -half }, { length - c, -half }, { length, -half + c }, { length, half - c },
+        { length - c, half }, { c, half }, { 0.0, half - c }, { 0.0, -half + c },
+    };
+    for (NSInteger i = 0; i < 8; i++) {
+        CGFloat px = a.x + ux * local[i].x + nx * local[i].y;
+        CGFloat py = a.y + uy * local[i].x + ny * local[i].y;
+        if (i == 0) {
+            CGPathMoveToPoint(path, NULL, px, py);
+        } else {
+            CGPathAddLineToPoint(path, NULL, px, py);
+        }
+    }
+    CGPathCloseSubpath(path);
+}
+
+static void CTAddBarSegmentGlyph(CGMutablePathRef bars,
+                                 CGMutablePathRef dots,
+                                 unichar ch,
+                                 CGFloat x,
+                                 CGFloat y,
+                                 CGFloat width,
+                                 CGFloat height,
+                                 CGFloat thickness,
+                                 CGFloat gap) {
+    if (ch == ':') {
+        CGFloat cx = x + width / 2.0;
+        CGFloat barWidth = thickness * 0.95;
+        CGFloat barHeight = thickness * 1.8;
+        CGFloat chamfer = barWidth * 0.3;
+        CTAddVerticalSegmentBar(bars, cx, y + height * 0.70 - barHeight / 2.0,
+                                y + height * 0.70 + barHeight / 2.0, barWidth, chamfer);
+        CTAddVerticalSegmentBar(bars, cx, y + height * 0.30 - barHeight / 2.0,
+                                y + height * 0.30 + barHeight / 2.0, barWidth, chamfer);
+        return;
+    }
+    if (ch == '.' || ch == ',') {
+        CGFloat dotSize = thickness * 1.05;
+        CGRect dot = CGRectMake(x + width / 2.0 - dotSize / 2.0,
+                                y + height * 0.08 - dotSize / 2.0,
+                                dotSize, dotSize);
+        CGPathAddEllipseInRect(dots, NULL, dot);
+        return;
+    }
+
+    unsigned int mask = CTSegmentMaskForCharacter(ch);
+    if (mask == 0) {
+        return;
+    }
+    BOOL digit = ch >= '0' && ch <= '9';
+    BOOL hasMiddle = (mask & (CTSegG1 | CTSegG2)) != 0;
+    CGFloat half = thickness / 2.0;
+    CGFloat miterChamfer = half;
+    CGFloat endChamfer = thickness * 0.22;
+    CGFloat x0 = x + width * 0.03;
+    CGFloat x1 = x + width * 0.97;
+    CGFloat y0 = y + height * 0.03;
+    CGFloat y1 = y + height * 0.97;
+    CGFloat mid = y + height * 0.5;
+    CGFloat leftX = x0 + half;
+    CGFloat rightX = x1 - half;
+    CGFloat bottomY = y0 + half;
+    CGFloat topY = y1 - half;
+    CGFloat centerX = x + width * 0.5;
+    // 中间段不亮时（0/1/7、U/T/C 等），竖段端头向中线收拢，避免留下整段厚的空档。
+    CGFloat innerClearance = hasMiddle ? half + gap : thickness * 0.28 + gap;
+    CGFloat upStart = mid + innerClearance;
+    // 顶/底横段不亮时（1、7、T、Y 等），竖段保持数字的正常高度，不额外缩短。
+    CGFloat upEnd = (mask & CTSegA) != 0 ? topY - half - gap : y1;
+    CGFloat downStart = (mask & CTSegD) != 0 ? bottomY + half + gap : y0;
+    CGFloat downEnd = mid - innerClearance;
+
+    if ((mask & CTSegA) != 0) {
+        CTAddHorizontalSegmentBar(bars, x0, x1, topY, thickness, endChamfer, miterChamfer);
+    }
+    if ((mask & CTSegD) != 0) {
+        CTAddHorizontalSegmentBar(bars, x0, x1, bottomY, thickness, miterChamfer, endChamfer);
+    }
+    if (hasMiddle) {
+        if (digit) {
+            // 数字中间横条保持完整；十四段字母仍拆成左右两段。
+            CTAddHorizontalSegmentBar(bars, x0, x1, mid, thickness, miterChamfer, miterChamfer);
+        } else {
+            if ((mask & CTSegG1) != 0) {
+                CTAddHorizontalSegmentBar(bars, x0, centerX - gap, mid, thickness,
+                                          miterChamfer, miterChamfer);
+            }
+            if ((mask & CTSegG2) != 0) {
+                CTAddHorizontalSegmentBar(bars, centerX + gap, x1, mid, thickness,
+                                          miterChamfer, miterChamfer);
+            }
+        }
+    }
+    if ((mask & CTSegB) != 0) {
+        CTAddVerticalSegmentBar(bars, rightX, upStart, upEnd, thickness, endChamfer);
+    }
+    if ((mask & CTSegC) != 0) {
+        CTAddVerticalSegmentBar(bars, rightX, downStart, downEnd, thickness, endChamfer);
+    }
+    if ((mask & CTSegE) != 0) {
+        CTAddVerticalSegmentBar(bars, leftX, downStart, downEnd, thickness, endChamfer);
+    }
+    if ((mask & CTSegF) != 0) {
+        CTAddVerticalSegmentBar(bars, leftX, upStart, upEnd, thickness, endChamfer);
+    }
+    if ((mask & CTSegI) != 0) {
+        CTAddVerticalSegmentBar(bars, centerX, upStart, upEnd, thickness, endChamfer);
+    }
+    if ((mask & CTSegL) != 0) {
+        CTAddVerticalSegmentBar(bars, centerX, downStart, downEnd, thickness, endChamfer);
+    }
+    CGFloat diagonalStartX = x0 + thickness + gap;
+    CGFloat diagonalEndX = centerX - gap;
+    if ((mask & CTSegH) != 0) {
+        CTAddChamferedBarBetweenPoints(bars,
+                                       CGPointMake(diagonalStartX, upStart),
+                                       CGPointMake(diagonalEndX, upEnd),
+                                       thickness, endChamfer);
+    }
+    if ((mask & CTSegJ) != 0) {
+        CTAddChamferedBarBetweenPoints(bars,
+                                       CGPointMake(x1 - thickness - gap, upStart),
+                                       CGPointMake(centerX + gap, upEnd),
+                                       thickness, endChamfer);
+    }
+    if ((mask & CTSegK) != 0) {
+        CTAddChamferedBarBetweenPoints(bars,
+                                       CGPointMake(diagonalStartX, downEnd),
+                                       CGPointMake(diagonalEndX, downStart),
+                                       thickness, endChamfer);
+    }
+    if ((mask & CTSegM) != 0) {
+        CTAddChamferedBarBetweenPoints(bars,
+                                       CGPointMake(x1 - thickness - gap, downEnd),
+                                       CGPointMake(centerX + gap, downStart),
+                                       thickness, endChamfer);
+    }
+}
+
+static void CTDrawBarSegmentTextAtY(NSString *text,
+                                    CGFloat size,
+                                    CGFloat kern,
+                                    NSColor *color,
+                                    CGFloat x,
+                                    CGFloat originY) {
+    if (text.length == 0) {
+        return;
+    }
+
+    CGFloat glyphWidth = size * 0.52;
+    CGFloat glyphHeight = CTSegmentGlyphHeight(size);
+    CGFloat thickness = glyphWidth * 0.22;
+    CGFloat gap = thickness * 0.06;
+    CGMutablePathRef bars = CGPathCreateMutable();
+    CGMutablePathRef dots = CGPathCreateMutable();
+    CGContextRef cg = NSGraphicsContext.currentContext.CGContext;
+    CGRect clip = CGContextGetClipBoundingBox(cg);
+
+    CGFloat cursor = x;
+    for (NSUInteger i = 0; i < text.length; i++) {
+        unichar ch = [text characterAtIndex:i];
+        CGFloat advance = CTSegmentBaseAdvance(ch, size);
+        CGFloat glyphX = cursor + (advance - glyphWidth) / 2.0;
+        CGRect glyphBounds = CGRectMake(glyphX - thickness, originY - thickness,
+                                        glyphWidth + thickness * 2.0,
+                                        glyphHeight + thickness * 2.0);
+        if (CGRectIntersectsRect(glyphBounds, clip)) {
+            CTAddBarSegmentGlyph(bars, dots, ch, glyphX, originY, glyphWidth, glyphHeight,
+                                 thickness, gap);
+        }
+        cursor += advance;
+        if (i + 1 < text.length) {
+            cursor += kern;
+        }
+    }
+
+    CGContextSaveGState(cg);
+    CGContextSetFillColorWithColor(cg, color.CGColor);
+    CGContextAddPath(cg, bars);
+    CGContextFillPath(cg);
+    if (!CGPathIsEmpty(dots)) {
+        CGContextAddPath(cg, dots);
+        CGContextFillPath(cg);
+    }
+    CGContextRestoreGState(cg);
+    CGPathRelease(bars);
+    CGPathRelease(dots);
+}
+
 static NSDateFormatter *CTFormatter(NSString *format) {
     NSDateFormatter *formatter = [[NSDateFormatter alloc] init];
     formatter.locale = [NSLocale localeWithLocaleIdentifier:@"en_US_POSIX"];
@@ -468,7 +719,7 @@ static NSDateFormatter *CTFormatter(NSString *format) {
 - (CGFloat)fontSizeForRole:(CTTextRole)role {
     switch (role) {
         case CTTextRoleTime:
-            if (self.fontStyle == CTClockFontStyleSevenSegment) {
+            if (CTStyleUsesSevenSegment(self.fontStyle)) {
                 return kCTSegmentTimeSize;
             }
             return self.fontStyle == CTClockFontStyleHelveticaNeue ? kCTFlipTimeFontSize
@@ -476,8 +727,8 @@ static NSDateFormatter *CTFormatter(NSString *format) {
         case CTTextRoleAmpm:
             return kCTAmpmFontSize;
         case CTTextRoleLabel:
-            return self.fontStyle == CTClockFontStyleSevenSegment ? kCTSegmentLabelSize
-                                                                   : kCTLabelFontSize;
+            return CTStyleUsesSevenSegment(self.fontStyle) ? kCTSegmentLabelSize
+                                                           : kCTLabelFontSize;
     }
     return kCTTimeFontSize;
 }
@@ -501,7 +752,7 @@ static NSDateFormatter *CTFormatter(NSString *format) {
         NSAttributedString *attributed = [self ampmText:text color:[NSColor blackColor]];
         return (CTTextMetrics){ attributed.size.width, attributed.size.height };
     }
-    if (self.fontStyle == CTClockFontStyleSevenSegment) {
+    if (CTStyleUsesSevenSegment(self.fontStyle)) {
         CGFloat size = [self fontSizeForRole:role];
         return (CTTextMetrics){ CTSegmentTextWidth(text, size, kern), CTSegmentGlyphHeight(size) };
     }
@@ -524,8 +775,12 @@ static NSDateFormatter *CTFormatter(NSString *format) {
         [[self ampmText:text color:color] drawAtPoint:NSMakePoint(x, bottomY)];
         return;
     }
-    if (self.fontStyle == CTClockFontStyleSevenSegment) {
-        CTDrawSegmentTextAtY(text, [self fontSizeForRole:role], kern, color, x, bottomY);
+    if (CTStyleUsesSevenSegment(self.fontStyle)) {
+        if (self.fontStyle == CTClockFontStyleSevenSegmentBar) {
+            CTDrawBarSegmentTextAtY(text, [self fontSizeForRole:role], kern, color, x, bottomY);
+        } else {
+            CTDrawSegmentTextAtY(text, [self fontSizeForRole:role], kern, color, x, bottomY);
+        }
         return;
     }
 
@@ -651,7 +906,7 @@ static NSDateFormatter *CTFormatter(NSString *format) {
         colonX = x + [self metricsForText:[text substringToIndex:colonRange.location]
                                      role:CTTextRoleTime
                                      kern:1.0].width;
-        if (self.fontStyle == CTClockFontStyleSevenSegment) {
+        if (CTStyleUsesSevenSegment(self.fontStyle)) {
             // 数码管按字符逐个推进，度量里不含末字符之后的字距，这里补上。
             colonX += 1.0;
         }

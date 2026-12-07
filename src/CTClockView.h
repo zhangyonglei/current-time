@@ -9,6 +9,7 @@ typedef NS_ENUM(NSInteger, CTClockFontStyle) {
     CTClockFontStyleHelveticaNeue = 1,
     CTClockFontStyleLED = 2,
     CTClockFontStyleSevenSegment = 3,
+    CTClockFontStyleSevenSegmentBar = 4,
 };
 
 @interface CTClockView : NSView

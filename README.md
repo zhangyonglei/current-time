@@ -20,7 +20,7 @@
 | 日期列 | 默认显示；右键菜单 `Set Date Column` 可 `Show Date` / `Hide Date`，隐藏时页眉只保留 `::`、窗口按内容收窄并持久化 |
 | 周几列 | 默认在时间后显示 `Mon` / `Tue` …；右键菜单 `Set Weekday Column` 可 `Show Weekday` / `Hide Weekday`，与日期列互不影响，隐藏时窗口按内容收窄并持久化 |
 | 秒显示 | 默认显示秒（`HH:mm:ss`）；右键菜单 `Set Seconds` 可 `Show Seconds` / `Hide Seconds`，隐藏后改为 `HH:mm`、数字按分钟刷新、时与分之间的冒号默认按整秒闪烁（`Set Colon Blink` 可改为常亮）、LIVE 常亮，页眉显示 `SYNC 60s`，窗口按内容收窄并持久化 |
-| 文字字型 | 默认使用终端等宽字体（Menlo）；右键菜单 `Set Font Style` 可切换 `Default` / `Helvetica Neue` / `LED` / `7-Segment`。Helvetica Neue 用 24pt 粗体数字（Fliqlo 风格），LED 用自绘点阵，7-Segment 用自绘七段/十四段数码管，均不引入第三方字体文件；时间与时区标签跟随所选字型，AM/PM 固定用 Default 的 Menlo-Bold 以保持易读 |
+| 文字字型 | 默认使用终端等宽字体（Menlo）；右键菜单 `Set Font Style` 可切换 `Default` / `Helvetica Neue` / `LED` / `7-Segment` / `7-Segment Bar`。Helvetica Neue 用 24pt 粗体数字（Fliqlo 风格），LED 用自绘点阵，7-Segment 用自绘细线七段/十四段数码管，7-Segment Bar 用自绘厚条形七段/十四段数码管（端头 45° 斜切、段间留缝），均不引入第三方字体文件；时间与时区标签跟随所选字型，AM/PM 固定用 Default 的 Menlo-Bold 以保持易读 |
 | 12/24 小时制 | 默认 24 小时制；右键菜单 `Set Clock Format` 可切换 `24-Hour` / `12-Hour`，12 小时制显示 `hh:mm(:ss)` + AM/PM |
 | AM/PM 位置 | 12 小时制下默认贴在时间左上角；右键菜单 `Set AM/PM Position` 可切到 `Top Right` 右上角，24 小时制下该项置灰 |
 | 背景闪烁提醒 | 默认在每小时 15/25/30/45/55/60 分刻度闪烁；也可切换为「从设置时刻起算、每 5–120 分钟一次」的间隔模式（5 分钟递增，两种模式互斥）；右键菜单可总开关、设置间隔、逐项勾选时刻及自定义闪烁背景色（默认柔和暗绿） |
@@ -115,14 +115,14 @@ tools/
 ## 说明
 
 - 主窗口只显示各时区时间；作者、版权、编译时间与版本号都在 `About Current Time`（⌘W 或 Esc 关闭）。
-- 右键窗口任意位置（含标题栏）可打开 `About Current Time`、`Set Window Background`、`Set Window Opacity`、`Set Date Column`、`Set Weekday Column`、`Set Seconds`、`Set Colon Blink`、`Set Font Style`、`Set Clock Format`、`Set AM/PM Position`、`Set Background Flash` 或 `Launch at Login`；背景子菜单可选 `Default Black` 或 `Choose Color…` 调出系统取色器，透明度子菜单可选 100%、90% … 30%，日期列子菜单可选 `Show Date` / `Hide Date`，周几列子菜单可选 `Show Weekday` / `Hide Weekday`，秒子菜单可选 `Show Seconds` / `Hide Seconds`，冒号子菜单可选 `Blink` / `Steady`，字体子菜单可选 `Default` / `Helvetica Neue` / `LED` / `7-Segment`，时钟格式子菜单可选 `24-Hour` / `12-Hour`，AM/PM 位置子菜单可选 `Top Left` / `Top Right`，闪烁子菜单可开关 `Enable Flash`、用 `Set Interval` 选择 `Off` / `5`–`120 Minutes`、按 `05`–`60` 的 5 分钟刻度勾选提醒时刻（含 `Select All` / `Clear All`），并用 `Set Flash Color` 选 `Default` 或 `Choose Color…`。
+- 右键窗口任意位置（含标题栏）可打开 `About Current Time`、`Set Window Background`、`Set Window Opacity`、`Set Date Column`、`Set Weekday Column`、`Set Seconds`、`Set Colon Blink`、`Set Font Style`、`Set Clock Format`、`Set AM/PM Position`、`Set Background Flash` 或 `Launch at Login`；背景子菜单可选 `Default Black` 或 `Choose Color…` 调出系统取色器，透明度子菜单可选 100%、90% … 30%，日期列子菜单可选 `Show Date` / `Hide Date`，周几列子菜单可选 `Show Weekday` / `Hide Weekday`，秒子菜单可选 `Show Seconds` / `Hide Seconds`，冒号子菜单可选 `Blink` / `Steady`，字体子菜单可选 `Default` / `Helvetica Neue` / `LED` / `7-Segment` / `7-Segment Bar`，时钟格式子菜单可选 `24-Hour` / `12-Hour`，AM/PM 位置子菜单可选 `Top Left` / `Top Right`，闪烁子菜单可开关 `Enable Flash`、用 `Set Interval` 选择 `Off` / `5`–`120 Minutes`、按 `05`–`60` 的 5 分钟刻度勾选提醒时刻（含 `Select All` / `Clear All`），并用 `Set Flash Color` 选 `Default` 或 `Choose Color…`。
 - 背景色写入 `NSUserDefaults`（`CTWindowBackgroundColor`），重启后自动恢复；`Default Black` 清除该项。
 - 透明度写入 `NSUserDefaults`（`CTWindowOpacity`，0.3–1.0），重启后自动恢复；选择 100% 时清除该项，菜单中当前档位带勾选标记。
 - 日期列默认显示，可隐藏；隐藏时时间列接管日期列位置、页眉只保留 `::`（`TIMEZONE MATRIX` 文案隐藏）、窗口按内容收窄并保持居中。状态写入 `NSUserDefaults`（`CTShowsDateColumn`），选择 `Show Date` 时清除该项。
 - 周几列默认显示在时间之后、时区标签之前（`Mon` / `Tue` / …，按其所在时区的当地星期），可独立隐藏；隐藏时窗口收窄约 33pt 并保持居中。状态写入 `NSUserDefaults`（`CTShowsWeekday`），选择 `Show Weekday` 时清除该项。
 - 秒默认显示（`HH:mm:ss`），可独立隐藏；隐藏后时间改为 `HH:mm`，数字按整分刷新、时与分之间的冒号默认按整秒闪烁（`Set Colon Blink` 可选 `Blink` / `Steady`，显示秒时该子菜单置灰），`LIVE` 常亮、页眉 `SYNC 60s`，窗口按行内容收窄（12 小时制约 52pt）并保持居中。状态写入 `NSUserDefaults`（`CTShowsSeconds`），选择 `Show Seconds` 时清除该项。
 - 冒号闪烁默认开启（`Blink`）：隐藏秒时每秒只把冒号所在窄条标脏重绘，整行文字仍按完整字符串排版，不产生字距或点阵相位漂移。选 `Steady` 后冒号常亮，刷新回到每分钟一次，空闲 CPU 降至 ≈0.0%；关闭状态写入 `NSUserDefaults`（`CTColonBlinkDisabled`），选 `Blink` 时清除该项。
-- 时间与时区标签默认使用 Menlo 终端等宽字体；`Set Font Style` 可切换为 `Helvetica Neue`（24pt 粗体、接近 Fliqlo 屏保的方形数字）、`LED`（把 Menlo 字形栅格化成点矩阵后逐点绘制）或 `7-Segment`（自绘七段/十四段数码管：数字用七段，字母用十四段，线段粗细为 0.105×字号）。AM/PM 固定使用 `Default` 的 Menlo-Bold 8.5pt 正常文字渲染，避免 LED / 数码管下难以区分 AM 与 PM；三种特殊字型都不引入第三方字体文件。切换后窗口按新字型重新收窄/加宽并保持居中；状态写入 `NSUserDefaults`（`CTFontStyle`，0 默认 / 1 Helvetica Neue / 2 LED / 3 7-Segment），选择 `Default` 时清除该项。
+- 时间与时区标签默认使用 Menlo 终端等宽字体；`Set Font Style` 可切换为 `Helvetica Neue`（24pt 粗体、接近 Fliqlo 屏保的方形数字）、`LED`（把 Menlo 字形栅格化成点矩阵后逐点绘制）、`7-Segment`（自绘细线七段/十四段数码管：数字用七段，字母用十四段，线段粗细为 0.105×字号）或 `7-Segment Bar`（同样的七段/十四段骨架，但用填充厚条绘制：段厚约 0.22×字宽，端头 45° 斜切，相邻段之间留细缝，更接近实体 LED 数码管）。AM/PM 固定使用 `Default` 的 Menlo-Bold 8.5pt 正常文字渲染，避免 LED / 数码管下难以区分 AM 与 PM；四种特殊字型都不引入第三方字体文件。切换后窗口按新字型重新收窄/加宽并保持居中；状态写入 `NSUserDefaults`（`CTFontStyle`，0 默认 / 1 Helvetica Neue / 2 LED / 3 7-Segment / 4 7-Segment Bar），选择 `Default` 时清除该项。
 - 时钟默认 24 小时制；切换到 12 小时制后时间改为 `hh:mm(:ss)`，小号 `AM` / `PM` 贴在时间的左上角（默认）或右上角。状态写入 `NSUserDefaults`（`CTUses12HourClock`），切回 `24-Hour` 时清除该项。
 - AM/PM 位置默认左上角；选择 `Top Right` 后写入 `NSUserDefaults`（`CTAmpmAtRight`），选择 `Top Left` 时清除该项。24 小时制下 AM/PM 不显示，该子菜单的两项置灰。
 - 背景闪烁默认开启，两种互斥模式：① 具体时刻——每小时 `15 / 25 / 30 / 45 / 55 / 60` 分（`60` 与 `00` 同义）触发；② 时间间隔——从右键设置那一刻起算，每 `5–120` 分钟（5 分钟递增，最小 5 分钟）触发一次，重启后按原起算时刻续算。触发时整窗背景闪 3 次，单帧 0.14s、总时长约 0.84s；窗口不可见时不计，也不影响秒/分的刷新节奏。
@@ -133,7 +133,7 @@ tools/
 - 文字、扫描线、角标按背景相对亮度自动调整明暗（时间/日期/标签对比度目标 ≥ 4.5:1），浅色底关闭辉光；标题栏外观同步在深色/浅色间切换。
 - 主窗口页眉左侧为 `:: TIMEZONE MATRIX`（右移 12pt 避开左上角标），右侧为 `● LIVE / SYNC 1s`（隐藏秒时为 `SYNC 60s`），不再显示 `CURRENT TIME`；隐藏日期列时左侧只保留 `::`。当完整页眉比时间行宽（例如隐藏秒时）时，左侧自动收为 `::`，窗口宽度改由时间行决定，右侧只保留 18pt 设计留白；重新显示秒后恢复完整页眉。
 - 主窗口始终置顶，并随配置的标签长度与时区数量自动调整宽高（默认 4 个时区约 355×169pt，左右各 18pt 对称留白；隐藏日期列约 258pt，日期与周几都隐藏约 224pt，三者全隐藏约 200pt）。
-- 紧凑排版：默认时间 22pt（Helvetica Neue 与 7-Segment 字型下为 24pt）、日期/周几 12.5pt、时区标签 14pt（7-Segment 下 15pt）、序号 9pt，行高 27pt；页边距 18/14pt，角标 12pt；窗口禁止手动缩放以保持排版。
+- 紧凑排版：默认时间 22pt（Helvetica Neue 与两种 7-Segment 字型下为 24pt）、日期/周几 12.5pt、时区标签 14pt（7-Segment 字型下 15pt）、序号 9pt，行高 27pt；页边距 18/14pt，角标 12pt；窗口禁止手动缩放以保持排版。
 - 刷新跟随窗口可见性：窗口完全被遮挡、最小化或隐藏（`NSWindowOcclusionState` 不含 visible）时停掉定时器，不再重绘；重新可见或应用回到前台时立即重绘并按当前节奏续接（显示秒 / 冒号闪烁为 1 秒，冒号常亮为 1 分钟）。
 - 时区数据来自系统 zoneinfo，DST 切换由系统时区规则自动处理。
 - 采用随背景亮度自适应的标题栏外观（深色底用深色外观，浅色底用浅色外观）；标题仍为 `Current Time`。
