@@ -23,7 +23,7 @@
 | 文字字型 | 默认使用终端等宽字体（Menlo）；右键菜单 `Set Font Style` 可切换 `Default` / `Helvetica Neue` / `LED` / `7-Segment` / `7-Segment Bar`。Helvetica Neue 用 24pt 粗体数字（Fliqlo 风格），LED 用自绘点阵，7-Segment 用自绘细线七段/十四段数码管，7-Segment Bar 用自绘厚条形七段/十四段数码管（端头 45° 斜切、段间留缝），均不引入第三方字体文件；时间与时区标签跟随所选字型，AM/PM 固定用 Default 的 Menlo-Bold 以保持易读 |
 | 12/24 小时制 | 默认 24 小时制；右键菜单 `Set Clock Format` 可切换 `24-Hour` / `12-Hour`，12 小时制显示 `hh:mm(:ss)` + AM/PM |
 | AM/PM 位置 | 12 小时制下默认贴在时间左上角；右键菜单 `Set AM/PM Position` 可切到 `Top Right` 右上角，24 小时制下该项置灰 |
-| 背景闪烁提醒 | 默认在每小时 15/25/30/45/55/60 分刻度闪烁；也可切换为「从设置时刻起算、每 5–120 分钟一次」的间隔模式（5 分钟递增，两种模式互斥）；右键菜单可总开关、选择闪烁范围（`Window` 整窗背景 / `Edge Glow` 窗口外沿光晕 / `Both` 同时）、设置间隔、逐项勾选时刻及自定义闪烁颜色（默认柔和暗绿） |
+| 背景闪烁提醒 | 默认在每小时 15/25/30/45/55/60 分刻度闪烁；也可切换为「从设置时刻起算、每 5–120 分钟一次」的间隔模式（5 分钟递增，两种模式互斥）；右键菜单可总开关、独立勾选闪烁范围（`Window` 整窗背景 / `Edge Glow` 窗口外沿光晕 / `Screen Edge` 屏幕四边向内光晕，可任意叠加）、设置间隔、逐项勾选时刻及自定义闪烁颜色（默认柔和暗绿） |
 | 开机自启 | 右键菜单 `Launch at Login` 勾选即加入登录项（macOS 13+ 的 `SMAppService`），再次点击移除；状态由系统登录项维护 |
 | 窗口行为 | 始终置顶（floating level）；宽度按内容自适应，左右留白对称，行距紧凑 |
 | 右键菜单 | 窗口任意位置（含标题栏）右键：`About Current Time` / `Set Window Background` / `Set Window Opacity` / `Set Date Column` / `Set Weekday Column` / `Set Seconds` / `Set Colon Blink` / `Set Font Style` / `Set Clock Format` / `Set AM/PM Position` / `Set Background Flash` / `Launch at Login` |
@@ -100,7 +100,7 @@ PNG 块，图标约 **112 KB**（较 `iconutil` 默认输出小一半以上，�
 src/
   main.m           应用入口、窗口/菜单、配置热重载、按秒对齐定时器、离屏渲染
   CTClockView.h/m  主窗口自绘界面（时区行、页眉、扫描线、角标）
-  CTGlowView.h/m   窗口外沿光晕（透明覆盖窗口内围绕窗口轮廓绘制渐隐光带）
+  CTGlowView.h/m   窗口外沿与屏幕四边光晕（透明覆盖窗口内绘制渐隐光带）
   CTAboutView.h/m  关于窗口（图标、版本、编译时间、作者、版权）
   CTZones.h/m      时区配置解析与默认配置
   CTBuildInfo.h    构建时自动生成（版本号 / 编译时间 / 作者 / Copyright）
@@ -116,7 +116,7 @@ tools/
 ## 说明
 
 - 主窗口只显示各时区时间；作者、版权、编译时间与版本号都在 `About Current Time`（⌘W 或 Esc 关闭）。
-- 右键窗口任意位置（含标题栏）可打开 `About Current Time`、`Set Window Background`、`Set Window Opacity`、`Set Date Column`、`Set Weekday Column`、`Set Seconds`、`Set Colon Blink`、`Set Font Style`、`Set Clock Format`、`Set AM/PM Position`、`Set Background Flash` 或 `Launch at Login`；背景子菜单可选 `Default Black` 或 `Choose Color…` 调出系统取色器，透明度子菜单可选 100%、90% … 30%，日期列子菜单可选 `Show Date` / `Hide Date`，周几列子菜单可选 `Show Weekday` / `Hide Weekday`，秒子菜单可选 `Show Seconds` / `Hide Seconds`，冒号子菜单可选 `Blink` / `Steady`，字体子菜单可选 `Default` / `Helvetica Neue` / `LED` / `7-Segment` / `7-Segment Bar`，时钟格式子菜单可选 `24-Hour` / `12-Hour`，AM/PM 位置子菜单可选 `Top Left` / `Top Right`，闪烁子菜单可开关 `Enable Flash`、用 `Set Flash Area` 选择 `Window` / `Edge Glow` / `Both`、用 `Set Interval` 选择 `Off` / `5`–`120 Minutes`、按 `05`–`60` 的 5 分钟刻度勾选提醒时刻（含 `Select All` / `Clear All`），并用 `Set Flash Color` 选 `Default` 或 `Choose Color…`。
+- 右键窗口任意位置（含标题栏）可打开 `About Current Time`、`Set Window Background`、`Set Window Opacity`、`Set Date Column`、`Set Weekday Column`、`Set Seconds`、`Set Colon Blink`、`Set Font Style`、`Set Clock Format`、`Set AM/PM Position`、`Set Background Flash` 或 `Launch at Login`；背景子菜单可选 `Default Black` 或 `Choose Color…` 调出系统取色器，透明度子菜单可选 100%、90% … 30%，日期列子菜单可选 `Show Date` / `Hide Date`，周几列子菜单可选 `Show Weekday` / `Hide Weekday`，秒子菜单可选 `Show Seconds` / `Hide Seconds`，冒号子菜单可选 `Blink` / `Steady`，字体子菜单可选 `Default` / `Helvetica Neue` / `LED` / `7-Segment` / `7-Segment Bar`，时钟格式子菜单可选 `24-Hour` / `12-Hour`，AM/PM 位置子菜单可选 `Top Left` / `Top Right`，闪烁子菜单可开关 `Enable Flash`、用 `Set Flash Area` 独立勾选 `Window` / `Edge Glow` / `Screen Edge`、用 `Set Interval` 选择 `Off` / `5`–`120 Minutes`、按 `05`–`60` 的 5 分钟刻度勾选提醒时刻（含 `Select All` / `Clear All`），并用 `Set Flash Color` 选 `Default` 或 `Choose Color…`。
 - 背景色写入 `NSUserDefaults`（`CTWindowBackgroundColor`），重启后自动恢复；`Default Black` 清除该项。
 - 透明度写入 `NSUserDefaults`（`CTWindowOpacity`，0.3–1.0），重启后自动恢复；选择 100% 时清除该项，菜单中当前档位带勾选标记。
 - 日期列默认显示，可隐藏；隐藏时时间列接管日期列位置、页眉只保留 `::`（`TIMEZONE MATRIX` 文案隐藏）、窗口按内容收窄并保持居中。状态写入 `NSUserDefaults`（`CTShowsDateColumn`），选择 `Show Date` 时清除该项。
@@ -126,11 +126,11 @@ tools/
 - 时间与时区标签默认使用 Menlo 终端等宽字体；`Set Font Style` 可切换为 `Helvetica Neue`（24pt 粗体、接近 Fliqlo 屏保的方形数字）、`LED`（把 Menlo 字形栅格化成点矩阵后逐点绘制）、`7-Segment`（自绘细线七段/十四段数码管：数字用七段，字母用十四段，线段粗细为 0.105×字号）或 `7-Segment Bar`（同样的七段/十四段骨架，但用填充厚条绘制：段厚约 0.22×字宽，端头 45° 斜切，相邻段之间留细缝，更接近实体 LED 数码管）。AM/PM 固定使用 `Default` 的 Menlo-Bold 8.5pt 正常文字渲染，避免 LED / 数码管下难以区分 AM 与 PM；四种特殊字型都不引入第三方字体文件。切换后窗口按新字型重新收窄/加宽并保持居中；状态写入 `NSUserDefaults`（`CTFontStyle`，0 默认 / 1 Helvetica Neue / 2 LED / 3 7-Segment / 4 7-Segment Bar），选择 `Default` 时清除该项。
 - 时钟默认 24 小时制；切换到 12 小时制后时间改为 `hh:mm(:ss)`，小号 `AM` / `PM` 贴在时间的左上角（默认）或右上角。状态写入 `NSUserDefaults`（`CTUses12HourClock`），切回 `24-Hour` 时清除该项。
 - AM/PM 位置默认左上角；选择 `Top Right` 后写入 `NSUserDefaults`（`CTAmpmAtRight`），选择 `Top Left` 时清除该项。24 小时制下 AM/PM 不显示，该子菜单的两项置灰。
-- 背景闪烁默认开启，两种互斥模式：① 具体时刻——每小时 `15 / 25 / 30 / 45 / 55 / 60` 分（`60` 与 `00` 同义）触发；② 时间间隔——从右键设置那一刻起算，每 `5–120` 分钟（5 分钟递增，最小 5 分钟）触发一次，重启后按原起算时刻续算。触发时按 `Set Flash Area` 连闪 3 次（默认 `Window` 整窗背景；`Edge Glow` 只闪窗口四周的外沿光晕；`Both` 两者同时），单帧 0.14s、总时长约 0.84s；窗口不可见时不计，也不影响秒/分的刷新节奏。
-- 闪烁范围写入 `NSUserDefaults`（`CTFlashArea`，0 整窗 / 1 外沿光晕 / 2 同时），默认 `Window` 时清除该项。外沿光晕由独立的透明覆盖窗口绘制（无阴影、点击穿透、跟随主窗口位置与透明度，仅在闪烁帧出现），颜色跟随 `Set Flash Color`。
+- 背景闪烁默认开启，两种互斥模式：① 具体时刻——每小时 `15 / 25 / 30 / 45 / 55 / 60` 分（`60` 与 `00` 同义）触发；② 时间间隔——从右键设置那一刻起算，每 `5–120` 分钟（5 分钟递增，最小 5 分钟）触发一次，重启后按原起算时刻续算。触发时按 `Set Flash Area` 勾选的范围连闪 3 次（默认只勾 `Window` 整窗背景；可再加勾 `Edge Glow` 窗口外沿光晕、`Screen Edge` 屏幕四边向内光晕，三者可任意叠加），单帧 0.14s、总时长约 0.84s；窗口不可见时不计，也不影响秒/分的刷新节奏。
+- 闪烁范围写入 `NSUserDefaults`（`CTFlashArea` 位掩码：1 整窗 / 2 外沿光晕 / 4 屏幕边缘），默认只勾 `Window` 时清除该项。`Edge Glow` 由透明覆盖窗口绘制：只在窗口外扩 10pt 内渐隐，并在窗口轮廓内侧压一圈亮边，紧贴窗口边缘；`Screen Edge` 用四条 44pt 深、点击穿透的透明边条窗口从屏幕四周向内渐隐（层级高于菜单栏，跟随主窗口所在屏幕）。两者都无阴影、只在闪烁帧出现，颜色跟随 `Set Flash Color`。
 - 闪烁默认使用柔和的暗绿底色（不再全屏反相成纯黑/荧光绿），文字按该背景自适应对比度；`Set Flash Color` 里 `Choose Color…` 可自定义切换背景，选 `Default` 恢复柔和默认色。自定义色写入 `NSUserDefaults`（`CTFlashColor`）。
 - 具体时刻组合写入 `NSUserDefaults`（`CTFlashMinutes`，与默认组合相同时清除该项）；间隔模式写入 `CTFlashIntervalMinutes` 与起算时刻 `CTFlashIntervalStart`。开启间隔会自动清空具体时刻，勾选任一刻度或 `Select All` 会自动关闭间隔（`Off`）；关闭总开关写入 `CTFlashDisabled`。
-- 复现闪烁帧可执行 `CurrentTime --render out.png --render-flash`，单独检查光晕可用 `CurrentTime --render-glow glow.png`（均供自检/截图，正常启动时忽略这些参数）。
+- 复现闪烁帧可执行 `CurrentTime --render out.png --render-flash`，单独检查窗口外沿光晕用 `CurrentTime --render-glow glow.png`、屏幕边缘光晕用 `CurrentTime --render-screen-glow screen-glow.png`（均供自检/截图，正常启动时忽略这些参数）。
 - 开机自启为右键菜单 `Launch at Login` 单项开关：勾选后经 `SMAppService` 注册为登录项，再次点击移除；若系统要求确认，会打开「系统设置 > 通用 > 登录项」。状态跟随系统（启用或被要求确认时显示勾选），macOS 13 以下不显示该项。
 - 文字、扫描线、角标按背景相对亮度自动调整明暗（时间/日期/标签对比度目标 ≥ 4.5:1），浅色底关闭辉光；标题栏外观同步在深色/浅色间切换。
 - 主窗口页眉左侧为 `:: TIMEZONE MATRIX`（右移 12pt 避开左上角标），右侧为 `● LIVE / SYNC 1s`（隐藏秒时为 `SYNC 60s`），不再显示 `CURRENT TIME`；隐藏日期列时左侧只保留 `::`。当完整页眉比时间行宽（例如隐藏秒时）时，左侧自动收为 `::`，窗口宽度改由时间行决定，右侧只保留 18pt 设计留白；重新显示秒后恢复完整页眉。

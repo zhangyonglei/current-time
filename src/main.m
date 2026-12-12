@@ -39,11 +39,13 @@ static const NSInteger kCTDefaultFlashPulseCount = 3;
 static const NSInteger kCTMinFlashPulseCount = 1;
 static const NSInteger kCTMaxFlashPulseCount = 10;
 
-/// 闪烁范围：整窗背景 / 窗口外沿光晕 / 两者同时。
-typedef NS_ENUM(NSInteger, CTFlashArea) {
-    CTFlashAreaWindow = 0,
-    CTFlashAreaEdgeGlow = 1,
-    CTFlashAreaBoth = 2,
+/// 闪烁范围（可叠加）：整窗背景 / 窗口外沿光晕 / 屏幕四边光晕。
+typedef NS_OPTIONS(NSUInteger, CTFlashArea) {
+    CTFlashAreaWindow = 1 << 0,
+    CTFlashAreaEdgeGlow = 1 << 1,
+    CTFlashAreaScreenEdge = 1 << 2,
+    CTFlashAreaAll = CTFlashAreaWindow | CTFlashAreaEdgeGlow | CTFlashAreaScreenEdge,
+    CTFlashAreaDefault = CTFlashAreaWindow,
 };
 
 /// 主窗口：右键在窗口任意位置（含标题栏）弹出快捷菜单。
@@ -155,6 +157,7 @@ static BOOL CTLaunchAtLoginSetEnabled(BOOL enabled, NSError **error) {
 @property (nonatomic, strong) CTClockView *clockView;
 @property (nonatomic, strong) NSWindow *glowWindow;
 @property (nonatomic, strong) CTGlowView *glowView;
+@property (nonatomic, strong) CTScreenGlow *screenGlow;
 @property (nonatomic, strong) NSWindow *aboutWindow;
 @property (nonatomic, strong) NSTimer *tickTimer;
 @property (nonatomic, strong) NSTimer *flashTimer;
@@ -174,6 +177,7 @@ static BOOL CTLaunchAtLoginSetEnabled(BOOL enabled, NSError **error) {
 - (BOOL)renderToFile:(NSString *)path;
 - (BOOL)renderAboutToFile:(NSString *)path;
 - (BOOL)renderGlowToFile:(NSString *)path;
+- (BOOL)renderScreenGlowToFile:(NSString *)path;
 - (CTClockView *)configuredClockViewForRendering;
 - (NSMenu *)buildContextMenu;
 - (NSColor *)savedWindowBackground;
@@ -224,13 +228,16 @@ static BOOL CTLaunchAtLoginSetEnabled(BOOL enabled, NSError **error) {
 - (void)setFlashPulseCountFromMenu:(NSMenuItem *)sender;
 - (CTFlashArea)savedFlashArea;
 - (void)applyFlashArea:(CTFlashArea)area persist:(BOOL)persist;
-- (void)setFlashAreaFromMenu:(NSMenuItem *)sender;
+- (void)toggleFlashArea:(NSMenuItem *)sender;
 - (BOOL)flashAreaShowsWindow;
 - (BOOL)flashAreaShowsGlow;
+- (BOOL)flashAreaShowsScreenGlow;
 - (void)buildGlowWindowIfNeeded;
 - (void)updateGlowWindowFrame;
 - (void)showGlowWindow;
 - (void)hideGlowWindow;
+- (void)showScreenGlow;
+- (void)hideScreenGlow;
 - (void)applyFlashFrameState;
 - (void)windowGeometryChanged:(NSNotification *)notification;
 - (void)mainWindowWillClose:(NSNotification *)notification;
@@ -578,13 +585,15 @@ static BOOL CTLaunchAtLoginSetEnabled(BOOL enabled, NSError **error) {
                                                        action:nil
                                                 keyEquivalent:@""];
     NSMenu *flashAreaMenu = [[NSMenu alloc] initWithTitle:@"Set Flash Area"];
-    NSArray<NSString *> *flashAreaTitles = @[@"Window", @"Edge Glow", @"Both"];
+    NSArray<NSString *> *flashAreaTitles = @[@"Window", @"Edge Glow", @"Screen Edge"];
+    NSArray<NSNumber *> *flashAreaTags = @[@(CTFlashAreaWindow), @(CTFlashAreaEdgeGlow),
+                                           @(CTFlashAreaScreenEdge)];
     for (NSUInteger index = 0; index < flashAreaTitles.count; index++) {
         NSMenuItem *item = [flashAreaMenu addItemWithTitle:flashAreaTitles[index]
-                                                    action:@selector(setFlashAreaFromMenu:)
+                                                    action:@selector(toggleFlashArea:)
                                              keyEquivalent:@""];
         item.target = self;
-        item.tag = (NSInteger)index;
+        item.tag = flashAreaTags[index].integerValue;
     }
     flashArea.submenu = flashAreaMenu;
     [flashMenu addItem:flashArea];
@@ -709,8 +718,9 @@ static BOOL CTLaunchAtLoginSetEnabled(BOOL enabled, NSError **error) {
         item.state = (item.tag == self.flashIntervalMinutes) ? NSControlStateValueOn : NSControlStateValueOff;
     } else if (item.action == @selector(setFlashPulseCountFromMenu:)) {
         item.state = (item.tag == self.flashPulseCount) ? NSControlStateValueOn : NSControlStateValueOff;
-    } else if (item.action == @selector(setFlashAreaFromMenu:)) {
-        item.state = ((CTFlashArea)item.tag == self.flashArea) ? NSControlStateValueOn : NSControlStateValueOff;
+    } else if (item.action == @selector(toggleFlashArea:)) {
+        item.state = ((self.flashArea & (CTFlashArea)item.tag) != 0)
+                         ? NSControlStateValueOn : NSControlStateValueOff;
     } else if (item.action == @selector(resetFlashColor:)) {
         item.state = self.clockView.flashColor == nil ? NSControlStateValueOn : NSControlStateValueOff;
     } else if (item.action == @selector(toggleLaunchAtLogin:)) {
@@ -1155,48 +1165,46 @@ static BOOL CTLaunchAtLoginSetEnabled(BOOL enabled, NSError **error) {
 - (CTFlashArea)savedFlashArea {
     id stored = [[NSUserDefaults standardUserDefaults] objectForKey:kCTFlashAreaKey];
     if (![stored isKindOfClass:[NSNumber class]]) {
-        return CTFlashAreaWindow;
+        return CTFlashAreaDefault;
     }
-    NSInteger value = [stored integerValue];
-    if (value < CTFlashAreaWindow || value > CTFlashAreaBoth) {
-        return CTFlashAreaWindow;
-    }
-    return (CTFlashArea)value;
+    return (CTFlashArea)([stored unsignedIntegerValue] & CTFlashAreaAll);
 }
 
 - (void)applyFlashArea:(CTFlashArea)area persist:(BOOL)persist {
-    if (area < CTFlashAreaWindow || area > CTFlashAreaBoth) {
-        area = CTFlashAreaWindow;
-    }
-    self.flashArea = area;
+    self.flashArea = area & CTFlashAreaAll;
 
     // 正在闪烁时立即按新范围切换效果。
     if (self.flashTimer != nil) {
         [self applyFlashFrameState];
     } else {
         [self hideGlowWindow];
+        [self hideScreenGlow];
     }
 
     if (persist) {
         NSUserDefaults *defaults = [NSUserDefaults standardUserDefaults];
-        if (area == CTFlashAreaWindow) {
+        if (self.flashArea == CTFlashAreaDefault) {
             [defaults removeObjectForKey:kCTFlashAreaKey];
         } else {
-            [defaults setInteger:area forKey:kCTFlashAreaKey];
+            [defaults setInteger:(NSInteger)self.flashArea forKey:kCTFlashAreaKey];
         }
     }
 }
 
-- (void)setFlashAreaFromMenu:(NSMenuItem *)sender {
-    [self applyFlashArea:(CTFlashArea)sender.tag persist:YES];
+- (void)toggleFlashArea:(NSMenuItem *)sender {
+    [self applyFlashArea:(self.flashArea ^ (CTFlashArea)sender.tag) persist:YES];
 }
 
 - (BOOL)flashAreaShowsWindow {
-    return self.flashArea == CTFlashAreaWindow || self.flashArea == CTFlashAreaBoth;
+    return (self.flashArea & CTFlashAreaWindow) != 0;
 }
 
 - (BOOL)flashAreaShowsGlow {
-    return self.flashArea == CTFlashAreaEdgeGlow || self.flashArea == CTFlashAreaBoth;
+    return (self.flashArea & CTFlashAreaEdgeGlow) != 0;
+}
+
+- (BOOL)flashAreaShowsScreenGlow {
+    return (self.flashArea & CTFlashAreaScreenEdge) != 0;
 }
 
 - (NSInteger)savedFlashInterval {
@@ -1320,6 +1328,9 @@ static BOOL CTLaunchAtLoginSetEnabled(BOOL enabled, NSError **error) {
     if (self.glowView != nil) {
         self.glowView.glowColor = srgb ?: [CTClockView defaultFlashColor];
     }
+    if (self.screenGlow != nil) {
+        self.screenGlow.glowColor = srgb ?: [CTClockView defaultFlashColor];
+    }
 
     if (persist) {
         NSUserDefaults *defaults = [NSUserDefaults standardUserDefaults];
@@ -1396,6 +1407,11 @@ static BOOL CTLaunchAtLoginSetEnabled(BOOL enabled, NSError **error) {
         [self showGlowWindow];
     } else {
         [self hideGlowWindow];
+    }
+    if (self.flashFrameOn && [self flashAreaShowsScreenGlow]) {
+        [self showScreenGlow];
+    } else {
+        [self hideScreenGlow];
     }
 }
 
@@ -1489,11 +1505,24 @@ static BOOL CTLaunchAtLoginSetEnabled(BOOL enabled, NSError **error) {
     }
 }
 
+- (void)showScreenGlow {
+    if (self.screenGlow == nil) {
+        self.screenGlow = [[CTScreenGlow alloc] init];
+    }
+    self.screenGlow.glowColor = self.clockView.flashColor ?: [CTClockView defaultFlashColor];
+    [self.screenGlow showOnScreen:self.window.screen ?: [NSScreen mainScreen]];
+}
+
+- (void)hideScreenGlow {
+    [self.screenGlow hide];
+}
+
 - (void)windowGeometryChanged:(NSNotification *)notification {
     (void)notification;
     if (self.glowWindow.isVisible) {
         [self updateGlowWindowFrame];
     }
+    [self.screenGlow updateForScreen:self.window.screen ?: [NSScreen mainScreen]];
 }
 
 - (void)mainWindowWillClose:(NSNotification *)notification {
@@ -1670,6 +1699,15 @@ static BOOL CTLaunchAtLoginSetEnabled(BOOL enabled, NSError **error) {
     return CTRenderViewToPNG(glowView, path);
 }
 
+- (BOOL)renderScreenGlowToFile:(NSString *)path {
+    CTGlowView *view = [[CTGlowView alloc] initWithFrame:
+                        NSMakeRect(0, 0, 480, [CTGlowView screenGlowDepth])];
+    view.style = CTGlowStyleScreenEdge;
+    view.screenEdge = CTGlowEdgeTop;
+    view.glowColor = [self savedFlashColor] ?: [CTClockView defaultFlashColor];
+    return CTRenderViewToPNG(view, path);
+}
+
 - (BOOL)renderAboutToFile:(NSString *)path {
     CTAboutView *view = [[CTAboutView alloc] initWithFrame:NSMakeRect(0, 0, kAboutWidth, kAboutHeight)];
     return CTRenderViewToPNG(view, path);
@@ -1681,6 +1719,7 @@ int main(int argc, const char *argv[]) {
     NSString *renderPath = nil;
     NSString *renderAboutPath = nil;
     NSString *renderGlowPath = nil;
+    NSString *renderScreenGlowPath = nil;
     BOOL renderFlashing = NO;
     for (int i = 1; i < argc; i++) {
         if (strcmp(argv[i], "--render") == 0 && i + 1 < argc) {
@@ -1689,6 +1728,8 @@ int main(int argc, const char *argv[]) {
             renderAboutPath = [NSString stringWithUTF8String:argv[++i]];
         } else if (strcmp(argv[i], "--render-glow") == 0 && i + 1 < argc) {
             renderGlowPath = [NSString stringWithUTF8String:argv[++i]];
+        } else if (strcmp(argv[i], "--render-screen-glow") == 0 && i + 1 < argc) {
+            renderScreenGlowPath = [NSString stringWithUTF8String:argv[++i]];
         } else if (strcmp(argv[i], "--render-flash") == 0) {
             renderFlashing = YES;
         }
@@ -1701,7 +1742,8 @@ int main(int argc, const char *argv[]) {
         delegate.renderFlashing = renderFlashing;
         NSApp.delegate = delegate;
 
-        if (renderPath != nil || renderAboutPath != nil || renderGlowPath != nil) {
+        if (renderPath != nil || renderAboutPath != nil || renderGlowPath != nil ||
+            renderScreenGlowPath != nil) {
             [NSApp setActivationPolicy:NSApplicationActivationPolicyProhibited];
             BOOL ok = YES;
             if (renderPath != nil) {
@@ -1713,6 +1755,11 @@ int main(int argc, const char *argv[]) {
                 ok = [delegate renderGlowToFile:renderGlowPath] && ok;
                 fprintf(ok ? stdout : stderr, "render %s: %s\n",
                         renderGlowPath.UTF8String, ok ? "ok" : "failed");
+            }
+            if (renderScreenGlowPath != nil) {
+                ok = [delegate renderScreenGlowToFile:renderScreenGlowPath] && ok;
+                fprintf(ok ? stdout : stderr, "render %s: %s\n",
+                        renderScreenGlowPath.UTF8String, ok ? "ok" : "failed");
             }
             if (renderAboutPath != nil) {
                 ok = [delegate renderAboutToFile:renderAboutPath] && ok;
