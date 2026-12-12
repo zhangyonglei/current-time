@@ -86,6 +86,7 @@ xcrun --sdk macosx clang \
     -fobjc-arc -Oz -flto -Wall -Wextra \
     -mmacosx-version-min=11.0 \
     -Wl,-dead_strip \
+    -Wl,-no_function_starts \
     -x objective-c \
     "$ROOT/src/main.m" \
     "$ROOT/src/CTZones.m" \

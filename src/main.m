@@ -254,6 +254,7 @@ static BOOL CTLaunchAtLoginSetEnabled(BOOL enabled, NSError **error) {
 - (void)toggleLaunchAtLogin:(NSMenuItem *)sender;
 - (void)windowOcclusionChanged:(NSNotification *)notification;
 - (void)showAbout:(id)sender;
+- (void)aboutWindowWillClose:(NSNotification *)notification;
 - (void)resetWindowBackground:(id)sender;
 - (void)chooseWindowBackgroundColor:(id)sender;
 @end
@@ -1574,6 +1575,10 @@ static BOOL CTLaunchAtLoginSetEnabled(BOOL enabled, NSError **error) {
         window.level = NSFloatingWindowLevel;
         window.hidesOnDeactivate = NO;
         window.contentView = [[CTAboutView alloc] initWithFrame:NSMakeRect(0, 0, kAboutWidth, kAboutHeight)];
+        [[NSNotificationCenter defaultCenter] addObserver:self
+                                                 selector:@selector(aboutWindowWillClose:)
+                                                     name:NSWindowWillCloseNotification
+                                                   object:window];
         self.aboutWindow = window;
     }
 
@@ -1584,6 +1589,16 @@ static BOOL CTLaunchAtLoginSetEnabled(BOOL enabled, NSError **error) {
         [NSApp activate];
     } else {
         [NSApp activateIgnoringOtherApps:YES];
+    }
+}
+
+/// About 窗口关闭后释放，避免窗口、视图与图标解码结果常驻内存。
+- (void)aboutWindowWillClose:(NSNotification *)notification {
+    [[NSNotificationCenter defaultCenter] removeObserver:self
+                                                    name:NSWindowWillCloseNotification
+                                                  object:notification.object];
+    if (notification.object == self.aboutWindow) {
+        self.aboutWindow = nil;
     }
 }
 
