@@ -90,6 +90,7 @@ xcrun --sdk macosx clang \
     "$ROOT/src/main.m" \
     "$ROOT/src/CTZones.m" \
     "$ROOT/src/CTClockView.m" \
+    "$ROOT/src/CTGlowView.m" \
     "$ROOT/src/CTAboutView.m" \
     -framework Cocoa \
     -framework ServiceManagement \

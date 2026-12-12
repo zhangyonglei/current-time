@@ -6,6 +6,7 @@
 #import "CTAboutView.h"
 #import "CTBuildInfo.h"
 #import "CTClockView.h"
+#import "CTGlowView.h"
 #import "CTZones.h"
 
 static const CGFloat kWindowWidth = 440.0;
@@ -28,6 +29,7 @@ static NSString *const kCTFlashIntervalKey = @"CTFlashIntervalMinutes";
 static NSString *const kCTFlashIntervalStartKey = @"CTFlashIntervalStart";
 static NSString *const kCTFlashColorKey = @"CTFlashColor";
 static NSString *const kCTFlashPulseCountKey = @"CTFlashPulseCount";
+static NSString *const kCTFlashAreaKey = @"CTFlashArea";
 static const CGFloat kCTMinWindowOpacity = 0.3;
 
 /// 默认在 15/25/30/45/55/60 分刻度提醒；60 与 0 同义。
@@ -36,6 +38,13 @@ static const NSTimeInterval kCTFlashPulseDuration = 0.14;
 static const NSInteger kCTDefaultFlashPulseCount = 3;
 static const NSInteger kCTMinFlashPulseCount = 1;
 static const NSInteger kCTMaxFlashPulseCount = 10;
+
+/// 闪烁范围：整窗背景 / 窗口外沿光晕 / 两者同时。
+typedef NS_ENUM(NSInteger, CTFlashArea) {
+    CTFlashAreaWindow = 0,
+    CTFlashAreaEdgeGlow = 1,
+    CTFlashAreaBoth = 2,
+};
 
 /// 主窗口：右键在窗口任意位置（含标题栏）弹出快捷菜单。
 @interface CTClockWindow : NSWindow
@@ -63,6 +72,22 @@ static const NSInteger kCTMaxFlashPulseCount = 10;
 - (void)cancelOperation:(id)sender {
     (void)sender;
     [self performClose:nil];
+}
+
+@end
+
+/// 光晕窗口：透明、无阴影、不接收鼠标事件，只在闪烁帧出现。
+@interface CTGlowWindow : NSWindow
+@end
+
+@implementation CTGlowWindow
+
+- (BOOL)canBecomeKeyWindow {
+    return NO;
+}
+
+- (BOOL)canBecomeMainWindow {
+    return NO;
 }
 
 @end
@@ -128,6 +153,8 @@ static BOOL CTLaunchAtLoginSetEnabled(BOOL enabled, NSError **error) {
 @interface CTAppDelegate : NSObject <NSApplicationDelegate>
 @property (nonatomic, strong) NSWindow *window;
 @property (nonatomic, strong) CTClockView *clockView;
+@property (nonatomic, strong) NSWindow *glowWindow;
+@property (nonatomic, strong) CTGlowView *glowView;
 @property (nonatomic, strong) NSWindow *aboutWindow;
 @property (nonatomic, strong) NSTimer *tickTimer;
 @property (nonatomic, strong) NSTimer *flashTimer;
@@ -137,13 +164,17 @@ static BOOL CTLaunchAtLoginSetEnabled(BOOL enabled, NSError **error) {
 @property (nonatomic, strong) NSDate *flashIntervalStart;
 @property (nonatomic) NSInteger flashIntervalMinutes;
 @property (nonatomic) NSInteger flashPulseCount;
+@property (nonatomic) CTFlashArea flashArea;
 @property (nonatomic) BOOL flashEnabled;
+@property (nonatomic) BOOL flashFrameOn;
 @property (nonatomic) NSInteger flashTogglesRemaining;
 @property (nonatomic) BOOL renderFlashing;
 @property (nonatomic, copy) NSString *configPath;
 @property (nonatomic) NSTimeInterval configMTime;
 - (BOOL)renderToFile:(NSString *)path;
 - (BOOL)renderAboutToFile:(NSString *)path;
+- (BOOL)renderGlowToFile:(NSString *)path;
+- (CTClockView *)configuredClockViewForRendering;
 - (NSMenu *)buildContextMenu;
 - (NSColor *)savedWindowBackground;
 - (void)applyWindowBackground:(NSColor *)color persist:(BOOL)persist;
@@ -191,6 +222,18 @@ static BOOL CTLaunchAtLoginSetEnabled(BOOL enabled, NSError **error) {
 - (NSInteger)savedFlashPulseCount;
 - (void)applyFlashPulseCount:(NSInteger)count persist:(BOOL)persist;
 - (void)setFlashPulseCountFromMenu:(NSMenuItem *)sender;
+- (CTFlashArea)savedFlashArea;
+- (void)applyFlashArea:(CTFlashArea)area persist:(BOOL)persist;
+- (void)setFlashAreaFromMenu:(NSMenuItem *)sender;
+- (BOOL)flashAreaShowsWindow;
+- (BOOL)flashAreaShowsGlow;
+- (void)buildGlowWindowIfNeeded;
+- (void)updateGlowWindowFrame;
+- (void)showGlowWindow;
+- (void)hideGlowWindow;
+- (void)applyFlashFrameState;
+- (void)windowGeometryChanged:(NSNotification *)notification;
+- (void)mainWindowWillClose:(NSNotification *)notification;
 - (NSColor *)savedFlashColor;
 - (void)applyFlashColor:(NSColor *)color persist:(BOOL)persist;
 - (void)resetFlashColor:(id)sender;
@@ -226,6 +269,7 @@ static BOOL CTLaunchAtLoginSetEnabled(BOOL enabled, NSError **error) {
     self.flashEnabled = [self savedFlashEnabled];
     self.flashMinutes = [self savedFlashMinutes];
     self.flashPulseCount = [self savedFlashPulseCount];
+    self.flashArea = [self savedFlashArea];
     self.flashIntervalMinutes = [self savedFlashInterval];
     self.flashIntervalStart = [self savedFlashIntervalStart];
     if (self.flashIntervalMinutes > 0) {
@@ -287,6 +331,18 @@ static BOOL CTLaunchAtLoginSetEnabled(BOOL enabled, NSError **error) {
     [[NSNotificationCenter defaultCenter] addObserver:self
                                              selector:@selector(windowOcclusionChanged:)
                                                  name:NSWindowDidChangeOcclusionStateNotification
+                                               object:window];
+    [[NSNotificationCenter defaultCenter] addObserver:self
+                                             selector:@selector(windowGeometryChanged:)
+                                                 name:NSWindowDidMoveNotification
+                                               object:window];
+    [[NSNotificationCenter defaultCenter] addObserver:self
+                                             selector:@selector(windowGeometryChanged:)
+                                                 name:NSWindowDidResizeNotification
+                                               object:window];
+    [[NSNotificationCenter defaultCenter] addObserver:self
+                                             selector:@selector(mainWindowWillClose:)
+                                                 name:NSWindowWillCloseNotification
                                                object:window];
 
     if (@available(macOS 14.0, *)) {
@@ -518,6 +574,21 @@ static BOOL CTLaunchAtLoginSetEnabled(BOOL enabled, NSError **error) {
     enableFlash.target = self;
     [flashMenu addItem:[NSMenuItem separatorItem]];
 
+    NSMenuItem *flashArea = [[NSMenuItem alloc] initWithTitle:@"Set Flash Area"
+                                                       action:nil
+                                                keyEquivalent:@""];
+    NSMenu *flashAreaMenu = [[NSMenu alloc] initWithTitle:@"Set Flash Area"];
+    NSArray<NSString *> *flashAreaTitles = @[@"Window", @"Edge Glow", @"Both"];
+    for (NSUInteger index = 0; index < flashAreaTitles.count; index++) {
+        NSMenuItem *item = [flashAreaMenu addItemWithTitle:flashAreaTitles[index]
+                                                    action:@selector(setFlashAreaFromMenu:)
+                                             keyEquivalent:@""];
+        item.target = self;
+        item.tag = (NSInteger)index;
+    }
+    flashArea.submenu = flashAreaMenu;
+    [flashMenu addItem:flashArea];
+
     NSMenuItem *flashCount = [[NSMenuItem alloc] initWithTitle:@"Set Flash Count"
                                                         action:nil
                                                  keyEquivalent:@""];
@@ -638,6 +709,8 @@ static BOOL CTLaunchAtLoginSetEnabled(BOOL enabled, NSError **error) {
         item.state = (item.tag == self.flashIntervalMinutes) ? NSControlStateValueOn : NSControlStateValueOff;
     } else if (item.action == @selector(setFlashPulseCountFromMenu:)) {
         item.state = (item.tag == self.flashPulseCount) ? NSControlStateValueOn : NSControlStateValueOff;
+    } else if (item.action == @selector(setFlashAreaFromMenu:)) {
+        item.state = ((CTFlashArea)item.tag == self.flashArea) ? NSControlStateValueOn : NSControlStateValueOff;
     } else if (item.action == @selector(resetFlashColor:)) {
         item.state = self.clockView.flashColor == nil ? NSControlStateValueOn : NSControlStateValueOff;
     } else if (item.action == @selector(toggleLaunchAtLogin:)) {
@@ -730,6 +803,9 @@ static BOOL CTLaunchAtLoginSetEnabled(BOOL enabled, NSError **error) {
 - (void)applyWindowOpacity:(CGFloat)opacity persist:(BOOL)persist {
     CGFloat clamped = MIN(1.0, MAX(kCTMinWindowOpacity, opacity));
     self.window.alphaValue = clamped;
+    if (self.glowWindow.isVisible) {
+        self.glowWindow.alphaValue = clamped;
+    }
 
     if (persist) {
         NSUserDefaults *defaults = [NSUserDefaults standardUserDefaults];
@@ -1076,6 +1152,53 @@ static BOOL CTLaunchAtLoginSetEnabled(BOOL enabled, NSError **error) {
     [self applyFlashPulseCount:sender.tag persist:YES];
 }
 
+- (CTFlashArea)savedFlashArea {
+    id stored = [[NSUserDefaults standardUserDefaults] objectForKey:kCTFlashAreaKey];
+    if (![stored isKindOfClass:[NSNumber class]]) {
+        return CTFlashAreaWindow;
+    }
+    NSInteger value = [stored integerValue];
+    if (value < CTFlashAreaWindow || value > CTFlashAreaBoth) {
+        return CTFlashAreaWindow;
+    }
+    return (CTFlashArea)value;
+}
+
+- (void)applyFlashArea:(CTFlashArea)area persist:(BOOL)persist {
+    if (area < CTFlashAreaWindow || area > CTFlashAreaBoth) {
+        area = CTFlashAreaWindow;
+    }
+    self.flashArea = area;
+
+    // 正在闪烁时立即按新范围切换效果。
+    if (self.flashTimer != nil) {
+        [self applyFlashFrameState];
+    } else {
+        [self hideGlowWindow];
+    }
+
+    if (persist) {
+        NSUserDefaults *defaults = [NSUserDefaults standardUserDefaults];
+        if (area == CTFlashAreaWindow) {
+            [defaults removeObjectForKey:kCTFlashAreaKey];
+        } else {
+            [defaults setInteger:area forKey:kCTFlashAreaKey];
+        }
+    }
+}
+
+- (void)setFlashAreaFromMenu:(NSMenuItem *)sender {
+    [self applyFlashArea:(CTFlashArea)sender.tag persist:YES];
+}
+
+- (BOOL)flashAreaShowsWindow {
+    return self.flashArea == CTFlashAreaWindow || self.flashArea == CTFlashAreaBoth;
+}
+
+- (BOOL)flashAreaShowsGlow {
+    return self.flashArea == CTFlashAreaEdgeGlow || self.flashArea == CTFlashAreaBoth;
+}
+
 - (NSInteger)savedFlashInterval {
     id stored = [[NSUserDefaults standardUserDefaults] objectForKey:kCTFlashIntervalKey];
     if (![stored isKindOfClass:[NSNumber class]]) {
@@ -1194,6 +1317,9 @@ static BOOL CTLaunchAtLoginSetEnabled(BOOL enabled, NSError **error) {
         srgb = [srgb colorWithAlphaComponent:1.0];
     }
     self.clockView.flashColor = srgb;
+    if (self.glowView != nil) {
+        self.glowView.glowColor = srgb ?: [CTClockView defaultFlashColor];
+    }
 
     if (persist) {
         NSUserDefaults *defaults = [NSUserDefaults standardUserDefaults];
@@ -1259,8 +1385,18 @@ static BOOL CTLaunchAtLoginSetEnabled(BOOL enabled, NSError **error) {
 - (void)startFlashSequence {
     [self.flashTimer invalidate];
     self.flashTogglesRemaining = self.flashPulseCount * 2 - 1;
-    self.clockView.flashing = YES;
+    self.flashFrameOn = YES;
+    [self applyFlashFrameState];
     [self scheduleFlashTimerAfter:kCTFlashPulseDuration];
+}
+
+- (void)applyFlashFrameState {
+    self.clockView.flashing = self.flashFrameOn && [self flashAreaShowsWindow];
+    if (self.flashFrameOn && [self flashAreaShowsGlow]) {
+        [self showGlowWindow];
+    } else {
+        [self hideGlowWindow];
+    }
 }
 
 - (void)scheduleFlashTimerAfter:(NSTimeInterval)interval {
@@ -1283,7 +1419,8 @@ static BOOL CTLaunchAtLoginSetEnabled(BOOL enabled, NSError **error) {
         return;
     }
     self.flashTogglesRemaining--;
-    self.clockView.flashing = !self.clockView.flashing;
+    self.flashFrameOn = !self.flashFrameOn;
+    [self applyFlashFrameState];
     [self scheduleFlashTimerAfter:kCTFlashPulseDuration];
 }
 
@@ -1291,7 +1428,77 @@ static BOOL CTLaunchAtLoginSetEnabled(BOOL enabled, NSError **error) {
     [self.flashTimer invalidate];
     self.flashTimer = nil;
     self.flashTogglesRemaining = 0;
-    self.clockView.flashing = NO;
+    self.flashFrameOn = NO;
+    [self applyFlashFrameState];
+}
+
+#pragma mark - 窗口外沿光晕
+
+- (void)buildGlowWindowIfNeeded {
+    if (self.glowWindow != nil) {
+        return;
+    }
+
+    CTGlowWindow *window = [[CTGlowWindow alloc] initWithContentRect:NSMakeRect(0, 0, 10, 10)
+                                                           styleMask:NSWindowStyleMaskBorderless
+                                                             backing:NSBackingStoreBuffered
+                                                               defer:NO];
+    window.opaque = NO;
+    window.backgroundColor = [NSColor clearColor];
+    window.hasShadow = NO;
+    window.ignoresMouseEvents = YES;
+    window.level = NSFloatingWindowLevel;
+    window.animationBehavior = NSWindowAnimationBehaviorNone;
+    window.collectionBehavior = NSWindowCollectionBehaviorFullScreenNone |
+                                NSWindowCollectionBehaviorIgnoresCycle;
+    window.hidesOnDeactivate = NO;
+    window.releasedWhenClosed = NO;
+
+    CTGlowView *view = [[CTGlowView alloc] initWithFrame:NSMakeRect(0, 0, 10, 10)];
+    view.autoresizingMask = NSViewWidthSizable | NSViewHeightSizable;
+    window.contentView = view;
+
+    self.glowWindow = window;
+    self.glowView = view;
+}
+
+- (void)updateGlowWindowFrame {
+    if (self.window == nil || self.glowWindow == nil) {
+        return;
+    }
+    CGFloat margin = [CTGlowView glowMargin];
+    NSRect frame = NSIntegralRect(NSInsetRect(self.window.frame, -margin, -margin));
+    if (!NSEqualRects(frame, self.glowWindow.frame)) {
+        [self.glowWindow setFrame:frame display:NO];
+    }
+
+    self.glowView.glowColor = self.clockView.flashColor ?: [CTClockView defaultFlashColor];
+    self.glowWindow.alphaValue = self.window.alphaValue;
+}
+
+- (void)showGlowWindow {
+    [self buildGlowWindowIfNeeded];
+    [self updateGlowWindowFrame];
+    [self.glowView setNeedsDisplay:YES];
+    [self.glowWindow orderFrontRegardless];
+}
+
+- (void)hideGlowWindow {
+    if (self.glowWindow != nil && self.glowWindow.isVisible) {
+        [self.glowWindow orderOut:nil];
+    }
+}
+
+- (void)windowGeometryChanged:(NSNotification *)notification {
+    (void)notification;
+    if (self.glowWindow.isVisible) {
+        [self updateGlowWindowFrame];
+    }
+}
+
+- (void)mainWindowWillClose:(NSNotification *)notification {
+    (void)notification;
+    [self stopFlashSequence];
 }
 
 #pragma mark - 开机自启
@@ -1427,23 +1634,40 @@ static BOOL CTLaunchAtLoginSetEnabled(BOOL enabled, NSError **error) {
 
 #pragma mark - 离屏渲染（用于自检 / 截图）
 
-- (BOOL)renderToFile:(NSString *)path {
-    self.clockView = [[CTClockView alloc] initWithFrame:NSMakeRect(0, 0, kWindowWidth, kWindowHeight)];
-    self.clockView.showsDateColumn = [self savedShowsDateColumn];
-    self.clockView.showsWeekday = [self savedShowsWeekday];
-    self.clockView.showsSeconds = [self savedShowsSeconds];
-    self.clockView.colonBlink = [self savedColonBlink];
-    self.clockView.uses12HourClock = [self savedUses12HourClock];
-    self.clockView.ampmAtRight = [self savedAmpmAtRight];
-    self.clockView.fontStyle = [self savedFontStyle];
-    self.clockView.flashing = self.renderFlashing;
-    self.clockView.flashColor = [self savedFlashColor];
+- (CTClockView *)configuredClockViewForRendering {
+    CTClockView *view = [[CTClockView alloc] initWithFrame:NSMakeRect(0, 0, kWindowWidth, kWindowHeight)];
+    view.showsDateColumn = [self savedShowsDateColumn];
+    view.showsWeekday = [self savedShowsWeekday];
+    view.showsSeconds = [self savedShowsSeconds];
+    view.colonBlink = [self savedColonBlink];
+    view.uses12HourClock = [self savedUses12HourClock];
+    view.ampmAtRight = [self savedAmpmAtRight];
+    view.fontStyle = [self savedFontStyle];
+    view.flashing = self.renderFlashing;
+    view.flashColor = [self savedFlashColor];
+
+    self.clockView = view;
     self.configPath = CTResolveConfigPath();
     [self reloadZonesForce:YES];
 
-    NSSize size = [self.clockView preferredContentSize];
-    self.clockView.frame = NSMakeRect(0, 0, size.width, size.height);
-    return CTRenderViewToPNG(self.clockView, path);
+    NSSize size = [view preferredContentSize];
+    view.frame = NSMakeRect(0, 0, size.width, size.height);
+    return view;
+}
+
+- (BOOL)renderToFile:(NSString *)path {
+    CTClockView *view = [self configuredClockViewForRendering];
+    return CTRenderViewToPNG(view, path);
+}
+
+- (BOOL)renderGlowToFile:(NSString *)path {
+    CTClockView *clockView = [self configuredClockViewForRendering];
+    CGFloat margin = [CTGlowView glowMargin];
+    NSRect frame = NSMakeRect(0, 0, clockView.frame.size.width + margin * 2.0,
+                              clockView.frame.size.height + margin * 2.0);
+    CTGlowView *glowView = [[CTGlowView alloc] initWithFrame:frame];
+    glowView.glowColor = [self savedFlashColor] ?: [CTClockView defaultFlashColor];
+    return CTRenderViewToPNG(glowView, path);
 }
 
 - (BOOL)renderAboutToFile:(NSString *)path {
@@ -1456,12 +1680,15 @@ static BOOL CTLaunchAtLoginSetEnabled(BOOL enabled, NSError **error) {
 int main(int argc, const char *argv[]) {
     NSString *renderPath = nil;
     NSString *renderAboutPath = nil;
+    NSString *renderGlowPath = nil;
     BOOL renderFlashing = NO;
     for (int i = 1; i < argc; i++) {
         if (strcmp(argv[i], "--render") == 0 && i + 1 < argc) {
             renderPath = [NSString stringWithUTF8String:argv[++i]];
         } else if (strcmp(argv[i], "--render-about") == 0 && i + 1 < argc) {
             renderAboutPath = [NSString stringWithUTF8String:argv[++i]];
+        } else if (strcmp(argv[i], "--render-glow") == 0 && i + 1 < argc) {
+            renderGlowPath = [NSString stringWithUTF8String:argv[++i]];
         } else if (strcmp(argv[i], "--render-flash") == 0) {
             renderFlashing = YES;
         }
@@ -1474,13 +1701,18 @@ int main(int argc, const char *argv[]) {
         delegate.renderFlashing = renderFlashing;
         NSApp.delegate = delegate;
 
-        if (renderPath != nil || renderAboutPath != nil) {
+        if (renderPath != nil || renderAboutPath != nil || renderGlowPath != nil) {
             [NSApp setActivationPolicy:NSApplicationActivationPolicyProhibited];
             BOOL ok = YES;
             if (renderPath != nil) {
                 ok = [delegate renderToFile:renderPath] && ok;
                 fprintf(ok ? stdout : stderr, "render %s: %s\n",
                         renderPath.UTF8String, ok ? "ok" : "failed");
+            }
+            if (renderGlowPath != nil) {
+                ok = [delegate renderGlowToFile:renderGlowPath] && ok;
+                fprintf(ok ? stdout : stderr, "render %s: %s\n",
+                        renderGlowPath.UTF8String, ok ? "ok" : "failed");
             }
             if (renderAboutPath != nil) {
                 ok = [delegate renderAboutToFile:renderAboutPath] && ok;

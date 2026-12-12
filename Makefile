@@ -10,8 +10,8 @@ run: build
 	@open "$(APP)"
 
 render: build
-	@"$(BIN)" --render build/preview.png --render-about build/preview-about.png
-	@echo "preview: build/preview.png build/preview-about.png"
+	@"$(BIN)" --render build/preview.png --render-about build/preview-about.png --render-glow build/preview-glow.png
+	@echo "preview: build/preview.png build/preview-about.png build/preview-glow.png"
 
 icon:
 	@python3 tools/make_icon.py
