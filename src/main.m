@@ -1472,6 +1472,7 @@ static BOOL CTLaunchAtLoginSetEnabled(BOOL enabled, NSError **error) {
 
     CTGlowView *view = [[CTGlowView alloc] initWithFrame:NSMakeRect(0, 0, 10, 10)];
     view.autoresizingMask = NSViewWidthSizable | NSViewHeightSizable;
+    [view setNeedsDisplay:YES];
     window.contentView = view;
 
     self.glowWindow = window;
@@ -1495,7 +1496,6 @@ static BOOL CTLaunchAtLoginSetEnabled(BOOL enabled, NSError **error) {
 - (void)showGlowWindow {
     [self buildGlowWindowIfNeeded];
     [self updateGlowWindowFrame];
-    [self.glowView setNeedsDisplay:YES];
     [self.glowWindow orderFrontRegardless];
 }
 

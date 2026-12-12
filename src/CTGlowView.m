@@ -37,16 +37,26 @@ static NSColor *CTGlowDefaultColor(void) {
 }
 
 - (void)setGlowColor:(NSColor *)glowColor {
-    _glowColor = [glowColor colorUsingColorSpace:[NSColorSpace sRGBColorSpace]] ?: CTGlowDefaultColor();
+    NSColor *srgb = [glowColor colorUsingColorSpace:[NSColorSpace sRGBColorSpace]] ?: CTGlowDefaultColor();
+    if ([_glowColor isEqual:srgb]) {
+        return;
+    }
+    _glowColor = srgb;
     [self setNeedsDisplay:YES];
 }
 
 - (void)setStyle:(CTGlowStyle)style {
+    if (_style == style) {
+        return;
+    }
     _style = style;
     [self setNeedsDisplay:YES];
 }
 
 - (void)setScreenEdge:(CTGlowEdge)screenEdge {
+    if (_screenEdge == screenEdge) {
+        return;
+    }
     _screenEdge = screenEdge;
     [self setNeedsDisplay:YES];
 }
@@ -211,6 +221,8 @@ static NSColor *CTGlowDefaultColor(void) {
         view.style = CTGlowStyleScreenEdge;
         view.screenEdge = (CTGlowEdge)edge;
         view.glowColor = self.glowColor;
+        // 新建视图先标脏一次；之后只在颜色或尺寸变化时重绘。
+        [view setNeedsDisplay:YES];
         window.contentView = view;
 
         [windows addObject:window];
@@ -243,7 +255,6 @@ static NSColor *CTGlowDefaultColor(void) {
         if (!NSEqualRects(integral, _windows[index].frame)) {
             [_windows[index] setFrame:integral display:NO];
         }
-        [_views[index] setNeedsDisplay:YES];
     }
 }
 

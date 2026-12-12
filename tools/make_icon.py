@@ -3,6 +3,7 @@
 
 依赖：Pillow。运行：python3 tools/make_icon.py
 """
+import hashlib
 import math
 import os
 import shutil
@@ -203,6 +204,36 @@ def shrink_icns_pngs(path, iconset):
         f.write(out)
 
 
+def drop_duplicate_icns_chunks(path):
+    """icns 的 128@2x/256@2x（ic13/ic14）与对应 1x 块像素完全相同，去掉重复块可省约 29KB。"""
+    with open(path, "rb") as f:
+        data = f.read()
+
+    chunks = []
+    offset = 8
+    while offset + 8 <= len(data):
+        chunk_type = data[offset:offset + 4]
+        length = struct.unpack(">I", data[offset + 4:offset + 8])[0]
+        if length < 8 or offset + length > len(data):
+            break
+        chunks.append((chunk_type, data[offset + 8:offset + length]))
+        offset += length
+
+    one_x_hashes = {hashlib.md5(payload).hexdigest()
+                    for chunk_type, payload in chunks if chunk_type in (b"ic08", b"ic09")}
+    body = bytearray()
+    for chunk_type, payload in chunks:
+        if chunk_type in (b"ic13", b"ic14"):
+            if hashlib.md5(payload).hexdigest() in one_x_hashes:
+                continue
+        body += chunk_type + struct.pack(">I", len(payload) + 8) + payload
+
+    out = bytearray(b"icns\x00\x00\x00\x00") + body
+    out[4:8] = struct.pack(">I", len(out))
+    with open(path, "wb") as f:
+        f.write(out)
+
+
 def export(canvas):
     os.makedirs(ASSETS, exist_ok=True)
     os.makedirs(BUILD, exist_ok=True)
@@ -238,6 +269,7 @@ def export(canvas):
     crush_pngs(ICONSET, find_pngcrush())
     subprocess.run(["iconutil", "-c", "icns", ICONSET, "-o", ICNS], check=True)
     shrink_icns_pngs(ICNS, ICONSET)
+    drop_duplicate_icns_chunks(ICNS)
     print("icon:", ICNS, os.path.getsize(ICNS), "bytes")
 
 
