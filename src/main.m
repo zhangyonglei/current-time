@@ -360,6 +360,7 @@ static BOOL CTLaunchAtLoginSetEnabled(BOOL enabled, NSError **error) {
     window.movableByWindowBackground = YES;
     window.tabbingMode = NSWindowTabbingModeDisallowed;
     window.collectionBehavior = NSWindowCollectionBehaviorFullScreenNone;
+    window.releasedWhenClosed = NO;
     window.level = NSFloatingWindowLevel;
     window.hidesOnDeactivate = NO;
     window.contextMenu = [self buildContextMenu];
