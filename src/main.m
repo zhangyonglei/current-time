@@ -30,6 +30,7 @@ static NSString *const kCTFlashIntervalStartKey = @"CTFlashIntervalStart";
 static NSString *const kCTFlashColorKey = @"CTFlashColor";
 static NSString *const kCTFlashPulseCountKey = @"CTFlashPulseCount";
 static NSString *const kCTFlashAreaKey = @"CTFlashArea";
+static NSString *const kCTWindowOriginKey = @"CTWindowOrigin";
 static const CGFloat kCTMinWindowOpacity = 0.3;
 
 /// 默认在 15/25/30/45/55/60 分刻度提醒；60 与 0 同义。
@@ -99,6 +100,38 @@ static BOOL CTRenderViewToPNG(NSView *view, NSString *path) {
     [view cacheDisplayInRect:view.bounds toBitmapImageRep:rep];
     NSData *png = [rep representationUsingType:NSBitmapImageFileTypePNG properties:@{}];
     return [png writeToFile:path atomically:YES];
+}
+
+/// 偏好里手写的位置可能是字符串（`defaults write -array` 即如此），两种都接受。
+static BOOL CTIsNumericValue(id value) {
+    return [value isKindOfClass:[NSNumber class]] || [value isKindOfClass:[NSString class]];
+}
+
+/// 保存的窗口位置可能落在已拔掉的外接屏上：取与窗口重叠面积最大的屏幕，没有交集时用主屏。
+static NSScreen *CTScreenForWindowFrame(NSRect frame) {
+    NSScreen *best = nil;
+    CGFloat bestArea = 0.0;
+    for (NSScreen *screen in [NSScreen screens]) {
+        NSRect intersection = NSIntersectionRect(screen.visibleFrame, frame);
+        CGFloat area = NSWidth(intersection) * NSHeight(intersection);
+        if (area > bestArea) {
+            bestArea = area;
+            best = screen;
+        }
+    }
+    return best ?: [NSScreen mainScreen];
+}
+
+/// 把窗口收回该屏幕可见区域内（Dock / 菜单栏之外），窗口本身不缩放。
+static NSRect CTClampWindowFrame(NSRect frame, NSScreen *screen) {
+    NSRect limits = screen.visibleFrame;
+    CGFloat minX = NSMinX(limits);
+    CGFloat maxX = NSMaxX(limits) - NSWidth(frame);
+    frame.origin.x = maxX >= minX ? MIN(MAX(frame.origin.x, minX), maxX) : minX;
+    CGFloat minY = NSMinY(limits);
+    CGFloat maxY = NSMaxY(limits) - NSHeight(frame);
+    frame.origin.y = maxY >= minY ? MIN(MAX(frame.origin.y, minY), maxY) : minY;
+    return frame;
 }
 
 static NSString *CTApplicationSupportDir(void) {
@@ -241,6 +274,8 @@ static BOOL CTLaunchAtLoginSetEnabled(BOOL enabled, NSError **error) {
 - (void)applyFlashFrameState;
 - (void)windowGeometryChanged:(NSNotification *)notification;
 - (void)mainWindowWillClose:(NSNotification *)notification;
+- (void)saveWindowOrigin;
+- (BOOL)restoreWindowOrigin;
 - (NSColor *)savedFlashColor;
 - (void)applyFlashColor:(NSColor *)color persist:(BOOL)persist;
 - (void)resetFlashColor:(id)sender;
@@ -287,7 +322,9 @@ static BOOL CTLaunchAtLoginSetEnabled(BOOL enabled, NSError **error) {
     self.clockView.flashColor = [self savedFlashColor];
     self.configPath = CTResolveConfigPath();
     [self reloadZonesForce:YES];
-    [self.window center];
+    if (![self restoreWindowOrigin]) {
+        [self.window center];
+    }
     [self scheduleNextTick];
     [self rescheduleIntervalTimer];
 }
@@ -1528,7 +1565,42 @@ static BOOL CTLaunchAtLoginSetEnabled(BOOL enabled, NSError **error) {
 
 - (void)mainWindowWillClose:(NSNotification *)notification {
     (void)notification;
+    [self saveWindowOrigin];
     [self stopFlashSequence];
+}
+
+#pragma mark - 窗口位置记忆
+
+- (void)saveWindowOrigin {
+    if (self.window == nil) {
+        return;
+    }
+    NSRect frame = self.window.frame;
+    [[NSUserDefaults standardUserDefaults] setObject:@[@(frame.origin.x), @(frame.origin.y)]
+                                              forKey:kCTWindowOriginKey];
+}
+
+/// 恢复上次退出时的窗口位置；显示器布局变化导致越界时收回到最近的屏幕。
+- (BOOL)restoreWindowOrigin {
+    if (self.window == nil) {
+        return NO;
+    }
+    NSArray *stored = [[NSUserDefaults standardUserDefaults] arrayForKey:kCTWindowOriginKey];
+    if (stored.count != 2 ||
+        !CTIsNumericValue(stored[0]) ||
+        !CTIsNumericValue(stored[1])) {
+        return NO;
+    }
+    NSRect frame = self.window.frame;
+    frame.origin = NSMakePoint([stored[0] doubleValue], [stored[1] doubleValue]);
+    frame = CTClampWindowFrame(frame, CTScreenForWindowFrame(frame));
+    [self.window setFrameOrigin:frame.origin];
+    return YES;
+}
+
+- (void)applicationWillTerminate:(NSNotification *)notification {
+    (void)notification;
+    [self saveWindowOrigin];
 }
 
 #pragma mark - 开机自启
